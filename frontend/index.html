@@ -41,14 +41,20 @@
     <button class="tab-btn" data-tab="medikation">Medikation</button>
     <button class="tab-btn" data-tab="therapien">Therapie / Verfahrensweise</button>
     <button class="tab-btn" data-tab="chat">KI-Anfrage</button>
+    <button type="button" id="printBtn" class="secondary print-btn">Drucken</button>
   </nav>
 
   <main>
+    <div class="print-header">
+      <h2 id="printTitle"></h2>
+      <div id="printMeta"></div>
+    </div>
+
     <section id="tab-dokumente" class="tab-content active">
       <div id="importStatus" class="status"></div>
       <table>
         <thead>
-          <tr><th>Datum</th><th>Dateiname</th><th>Typ</th><th>Zusammenfassung</th><th></th></tr>
+          <tr><th>Datum</th><th>Dateiname</th><th>Typ</th><th>Zusammenfassung</th><th class="no-print"></th></tr>
         </thead>
         <tbody id="documentsBody"></tbody>
       </table>

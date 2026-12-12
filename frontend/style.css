@@ -196,3 +196,29 @@ tr:last-child td { border-bottom: none; }
   border-radius: 6px;
   font-size: 14px;
 }
+
+.print-btn { margin-left: auto; align-self: center; padding: 6px 14px; }
+.print-header { display: none; }
+
+@media print {
+  @page { size: A4; margin: 15mm; }
+
+  html, body { height: auto; display: block; background: #fff; color: #000; }
+  header, .settings, .update-banner, nav.tabs, .chat-form, #importStatus, .no-print { display: none !important; }
+  main { overflow: visible; padding: 0; }
+
+  .print-header { display: block; margin-bottom: 12px; }
+  .print-header h2 { margin: 0 0 2px; font-size: 18px; }
+  .print-header div { font-size: 11px; color: #555; }
+
+  table { border-radius: 0; font-size: 11px; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th { background: none; color: #000; border-bottom: 2px solid #000; }
+  td { border-bottom: 1px solid #bbb; }
+
+  .chat-log { min-height: 0; max-height: none; overflow: visible; padding: 0; }
+  .chat-msg { max-width: 100%; break-inside: avoid; }
+  .chat-msg .role { color: #000; font-weight: 600; }
+  .chat-msg .bubble, .chat-msg.user .bubble, .chat-msg.assistant .bubble { background: none; color: #000; border: 1px solid #999; }
+}

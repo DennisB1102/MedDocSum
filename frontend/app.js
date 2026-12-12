@@ -4,6 +4,13 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function preparePrint() {
+  const active = document.querySelector(".tab-btn.active");
+  document.getElementById("printTitle").textContent = active ? active.textContent : "";
+  const now = new Date().toLocaleString("de-DE", { dateStyle: "long", timeStyle: "short" });
+  document.getElementById("printMeta").textContent = `MedDocSum – gedruckt am ${now}`;
+}
+
 function setupTabs() {
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -13,6 +20,9 @@ function setupTabs() {
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
     });
   });
+
+  document.getElementById("printBtn").addEventListener("click", () => window.print());
+  window.addEventListener("beforeprint", preparePrint);
 }
 
 async function refreshDocuments() {
@@ -26,7 +36,7 @@ async function refreshDocuments() {
         <td>${escapeHtml(d.filename)}</td>
         <td>${escapeHtml(d.filetype)}</td>
         <td>${escapeHtml(d.zusammenfassung)}</td>
-        <td><button class="link-btn" data-id="${d.id}">Loeschen</button></td>
+        <td class="no-print"><button class="link-btn" data-id="${d.id}">Loeschen</button></td>
       </tr>`
     )
     .join("");
