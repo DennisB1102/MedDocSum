@@ -18,6 +18,7 @@ DOCUMENTS_DIR = DATA_DIR / "documents"
 DB_PATH = DATA_DIR / "medakte.db"
 ENV_PATH = USER_DIR / ".env"
 LOG_PATH = USER_DIR / "fehler.log"
+STATE_PATH = USER_DIR / "state.json"
 FRONTEND_DIR = RESOURCE_DIR / "frontend"
 
 DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)

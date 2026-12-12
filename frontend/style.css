@@ -197,6 +197,25 @@ tr:last-child td { border-bottom: none; }
   font-size: 14px;
 }
 
+.whats-new {
+  border: none;
+  border-radius: 10px;
+  padding: 20px 24px;
+  width: 90%;
+  max-width: 520px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+.whats-new::backdrop { background: rgba(0, 0, 0, 0.35); }
+.whats-new h3 { margin: 0 0 10px; font-size: 17px; }
+.whats-new .notes {
+  white-space: pre-wrap;
+  font-size: 14px;
+  max-height: 50vh;
+  overflow-y: auto;
+  margin-bottom: 16px;
+}
+.whats-new .notes:empty { display: none; }
+
 .print-btn { margin-left: auto; align-self: center; padding: 6px 14px; }
 .print-header { display: none; }
 
@@ -204,7 +223,7 @@ tr:last-child td { border-bottom: none; }
   @page { size: A4; margin: 15mm; }
 
   html, body { height: auto; display: block; background: #fff; color: #000; }
-  header, .settings, .update-banner, nav.tabs, .chat-form, #importStatus, .no-print { display: none !important; }
+  header, .settings, .update-banner, nav.tabs, .chat-form, #importStatus, dialog, .no-print { display: none !important; }
   main { overflow: visible; padding: 0; }
 
   .print-header { display: block; margin-bottom: 12px; }

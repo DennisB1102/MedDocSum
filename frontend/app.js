@@ -161,6 +161,19 @@ async function setupSettings() {
   }
 }
 
+async function showWhatsNew() {
+  let info;
+  try {
+    info = await window.pywebview.api.get_whats_new();
+  } catch (err) {
+    return;
+  }
+  if (!info) return;
+  document.getElementById("whatsNewTitle").textContent = `Aktualisiert auf Version ${info.version}`;
+  document.getElementById("whatsNewNotes").textContent = info.notes;
+  document.getElementById("whatsNewDialog").showModal();
+}
+
 async function checkForUpdate(manual) {
   let info;
   try {
@@ -243,5 +256,6 @@ window.addEventListener("pywebviewready", () => {
   setupImport();
   setupChat();
   setupSettings().then(() => checkForUpdate(false));
+  showWhatsNew();
   refreshAll();
 });

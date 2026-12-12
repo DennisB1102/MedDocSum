@@ -19,7 +19,9 @@ an die Anthropic API uebertragen.
 3. Code committen und pushen, dann auf GitHub unter *Releases* ein neues Release
    anlegen: Tag `v<version>` (z.B. `v1.1.0`) und `dist/MedDocSum.exe` als Datei
    anhaengen. **Der Dateiname muss exakt `MedDocSum.exe` lauten**, sonst findet die
-   App das Update nicht. Optional zusaetzlich die Zip anhaengen.
+   App das Update nicht. Optional zusaetzlich die Zip anhaengen. Der Text im Feld
+   "Describe this release" wird nach dem Update einmalig als Versionshinweis-Popup
+   angezeigt (kurz halten, Aufzaehlung mit `- ` funktioniert gut).
 
 Die gebaute exe speichert Datenbank, importierte Dokumente und den API-Key in
 `%APPDATA%\MedDocSum`. Der API-Key wird beim ersten Start unter "Einstellungen"

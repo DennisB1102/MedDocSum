@@ -1,16 +1,19 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from config import STATE_PATH
 from version import VERSION
 
 REPO = "DennisB1102/MedDocSum"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASE_BY_TAG_URL = f"https://api.github.com/repos/{REPO}/releases/tags/v{{version}}"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
 ASSET_NAME = "MedDocSum.exe"
 
@@ -120,6 +123,51 @@ def download_and_install():
 
     launch(exe)
     return {"ok": True}
+
+
+def _read_state():
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_state(state):
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _fetch_notes(version):
+    request = urllib.request.Request(
+        RELEASE_BY_TAG_URL.format(version=version),
+        headers={"User-Agent": "MedDocSum-Updater", "Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            body = json.load(response).get("body") or ""
+    except Exception:
+        return ""
+    body = body.replace("\r\n", "\n")
+    body = re.sub(r"^\s{0,3}#{1,6}\s*", "", body, flags=re.MULTILINE).replace("**", "")
+    return body.strip()[:1500]
+
+
+def whats_new(existing_install):
+    """Liefert einmalig die Versionshinweise, wenn die App in einer neueren Version als zuletzt gestartet wird."""
+    state = _read_state()
+    last = state.get("last_seen_version")
+    if last == VERSION:
+        return None
+    state["last_seen_version"] = VERSION
+    _write_state(state)
+    if last is None and not existing_install:
+        return None  # frische Installation
+    if last is not None and _parse_version(last) >= _parse_version(VERSION):
+        return None  # Downgrade
+    return {"version": VERSION, "notes": _fetch_notes(VERSION)}
 
 
 def cleanup_after_update():

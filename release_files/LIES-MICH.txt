@@ -36,7 +36,8 @@ Beim Start prueft die App (bei bestehender Internetverbindung), ob es eine neue
 Version gibt. Dann erscheint oben ein blauer Hinweis mit dem Knopf
 "Jetzt aktualisieren". Die App laedt die neue Version, ersetzt sich selbst und
 startet neu. Unter "Einstellungen" -> "Nach Updates suchen" laesst sich auch
-von Hand pruefen. Alle Daten bleiben erhalten, da sie nicht neben der exe liegen.
+von Hand pruefen. Nach dem Update zeigt ein kleines Fenster einmalig, was neu ist.
+Alle Daten bleiben erhalten, da sie nicht neben der exe liegen.
 Die exe muss dafuer in einem Ordner liegen, in dem Schreiben erlaubt ist
 (z.B. Dokumente oder Desktop, nicht "Programme").
 

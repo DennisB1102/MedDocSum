@@ -19,6 +19,12 @@ from version import VERSION
 
 
 class Api:
+    def __init__(self, existing_install=False):
+        self._existing_install = existing_install
+
+    def get_whats_new(self):
+        return updater.whats_new(self._existing_install)
+
     def get_app_info(self):
         return {"version": VERSION, "has_api_key": bool(config.get_api_key())}
 
@@ -119,8 +125,9 @@ class Api:
 def main():
     try:
         updater.cleanup_after_update()
+        existing_install = config.DB_PATH.exists()
         db.init_db()
-        api = Api()
+        api = Api(existing_install)
         webview.create_window(
             f"MedDocSum {VERSION} - Medizinische Aktenverwaltung",
             str(FRONTEND_DIR / "index.html"),
