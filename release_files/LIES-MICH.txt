@@ -1,0 +1,48 @@
+MedDocSum - Medizinische Aktenverwaltung
+========================================
+
+Installation
+------------
+1. Die Zip-Datei entpacken (Rechtsklick -> "Alle extrahieren").
+2. MedDocSum.exe per Doppelklick starten. Eine Installation ist nicht noetig.
+   - Beim ersten Start meldet Windows evtl. "Der Computer wurde durch Windows
+     geschuetzt". Dann auf "Weitere Informationen" und danach auf
+     "Trotzdem ausfuehren" klicken. Das Programm ist nicht digital signiert,
+     daher diese Meldung.
+3. Oben auf "Einstellungen" klicken, den Anthropic API-Key einfuegen und
+   "Speichern" druecken. Das ist nur einmal noetig.
+
+Benutzung
+---------
+- "+ Dokumente importieren": Arztbriefe/Befunde auswaehlen (PDF, auch gescannt,
+  Word, Textdatei oder Foto). Mehrfachauswahl ist moeglich.
+- Reiter "Diagnosen", "Medikation", "Therapie / Verfahrensweise": die
+  automatisch erkannten Daten als Tabelle.
+- Reiter "KI-Anfrage": Fragen zu den eingelesenen Unterlagen stellen.
+
+Hinweise
+--------
+- Zur Auswertung wird der Inhalt der importierten Dokumente an die Anthropic API
+  (Claude) uebertragen. Alle Ergebnisse werden zusaetzlich lokal gespeichert.
+- Die Ausgaben sind eine Organisationshilfe und ersetzen keine aerztliche
+  Beratung. Wichtige Angaben bitte im Originaldokument gegenpruefen.
+- Alle Daten liegen in:  %APPDATA%\MedDocSum
+  (im Explorer-Adressfeld einfach so eingeben). Dort ist auch der API-Key
+  gespeichert. Fuer eine Datensicherung diesen Ordner kopieren.
+
+Updates
+-------
+Beim Start prueft die App (bei bestehender Internetverbindung), ob es eine neue
+Version gibt. Dann erscheint oben ein blauer Hinweis mit dem Knopf
+"Jetzt aktualisieren". Die App laedt die neue Version, ersetzt sich selbst und
+startet neu. Unter "Einstellungen" -> "Nach Updates suchen" laesst sich auch
+von Hand pruefen. Alle Daten bleiben erhalten, da sie nicht neben der exe liegen.
+Die exe muss dafuer in einem Ordner liegen, in dem Schreiben erlaubt ist
+(z.B. Dokumente oder Desktop, nicht "Programme").
+
+Probleme
+--------
+- Fenster bleibt leer/startet nicht: "Microsoft Edge WebView2 Runtime"
+  (kostenlos bei Microsoft) installieren.
+- Bei Startfehlern wird eine Datei "fehler.log" im Datenordner (siehe oben)
+  angelegt.

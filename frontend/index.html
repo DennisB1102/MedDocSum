@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<title>MedDocSum</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>MedDocSum &ndash; Medizinische Aktenverwaltung</h1>
+    <div class="header-actions">
+      <button id="settingsBtn" class="secondary">Einstellungen</button>
+      <button id="importBtn" class="primary">+ Dokumente importieren</button>
+    </div>
+  </header>
+
+  <section id="settingsPanel" class="settings" hidden>
+    <form id="keyForm">
+      <label for="apiKeyInput">Anthropic API-Key</label>
+      <div class="settings-row">
+        <input id="apiKeyInput" type="password" placeholder="sk-ant-..." autocomplete="off" />
+        <button type="submit" class="primary">Speichern</button>
+      </div>
+    </form>
+    <div id="settingsStatus" class="status"></div>
+    <div class="hint">
+      Version <span id="appVersion"></span>
+      <button type="button" id="checkUpdateBtn" class="text-btn">Nach Updates suchen</button>
+    </div>
+  </section>
+
+  <section id="updateBanner" class="update-banner" hidden>
+    <span id="updateText"></span>
+    <button type="button" id="updateBtn" class="primary">Jetzt aktualisieren</button>
+    <span id="updateStatus" class="status"></span>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="dokumente">Dokumente</button>
+    <button class="tab-btn" data-tab="diagnosen">Diagnosen</button>
+    <button class="tab-btn" data-tab="medikation">Medikation</button>
+    <button class="tab-btn" data-tab="therapien">Therapie / Verfahrensweise</button>
+    <button class="tab-btn" data-tab="chat">KI-Anfrage</button>
+  </nav>
+
+  <main>
+    <section id="tab-dokumente" class="tab-content active">
+      <div id="importStatus" class="status"></div>
+      <table>
+        <thead>
+          <tr><th>Datum</th><th>Dateiname</th><th>Typ</th><th>Zusammenfassung</th><th></th></tr>
+        </thead>
+        <tbody id="documentsBody"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-diagnosen" class="tab-content">
+      <table>
+        <thead>
+          <tr><th>Diagnose</th><th>ICD-Code</th><th>Datum</th><th>Anmerkung</th><th>Quelle</th></tr>
+        </thead>
+        <tbody id="diagnosesBody"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-medikation" class="tab-content">
+      <table>
+        <thead>
+          <tr><th>Medikament</th><th>Dosierung</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quelle</th></tr>
+        </thead>
+        <tbody id="medicationsBody"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-therapien" class="tab-content">
+      <table>
+        <thead>
+          <tr><th>Massnahme</th><th>Art</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quelle</th></tr>
+        </thead>
+        <tbody id="therapiesBody"></tbody>
+      </table>
+    </section>
+
+    <section id="tab-chat" class="tab-content">
+      <div id="chatLog" class="chat-log"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" type="text" placeholder="Frage zu den erfassten Unterlagen stellen..." autocomplete="off" />
+        <button type="submit" class="primary">Senden</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+anthropic>=0.40.0
+pywebview>=5.3
+python-docx>=1.1.0
+pypdf>=4.2.0
+python-dotenv>=1.0.1

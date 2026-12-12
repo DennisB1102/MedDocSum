@@ -1,0 +1,140 @@
+import shutil
+import sys
+import threading
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+import webview
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import db
+import claude_client
+import config
+import updater
+from config import DOCUMENTS_DIR, FRONTEND_DIR
+from document_parser import prepare_document
+from version import VERSION
+
+
+class Api:
+    def get_app_info(self):
+        return {"version": VERSION, "has_api_key": bool(config.get_api_key())}
+
+    def save_api_key(self, key):
+        key = (key or "").strip()
+        if not key or any(c.isspace() for c in key):
+            return {"ok": False, "error": "Ungueltiger API-Key (leer oder mit Leerzeichen)."}
+        config.save_api_key(key)
+        return {"ok": True}
+
+    def check_update(self):
+        return updater.check_for_update()
+
+    def apply_update(self):
+        result = updater.download_and_install()
+        if result["ok"]:
+            # Die neue Instanz laeuft bereits; dieses Fenster nach der Antwort an die Oberflaeche schliessen.
+            threading.Timer(1.0, lambda: webview.windows[0].destroy()).start()
+        return result
+
+    def import_documents(self):
+        """Oeffnet den nativen Datei-Dialog, liest die ausgewaehlten Dateien ein,
+        schickt sie an Claude zur Extraktion und speichert das Ergebnis lokal."""
+        file_types = (
+            "Medizinische Dokumente (*.pdf;*.docx;*.txt;*.png;*.jpg;*.jpeg)",
+            "Alle Dateien (*.*)",
+        )
+        paths = webview.windows[0].create_file_dialog(
+            webview.OPEN_DIALOG, allow_multiple=True, file_types=file_types
+        )
+        if not paths:
+            return {"ok": True, "imported": [], "errors": []}
+
+        imported, errors = [], []
+        for p in paths:
+            try:
+                imported.append(self._import_single(p))
+            except Exception as exc:  # zeige Fehler pro Datei an, breche nicht komplett ab
+                errors.append({"filename": Path(p).name, "error": str(exc)})
+
+        return {"ok": True, "imported": imported, "errors": errors}
+
+    def _import_single(self, filepath):
+        path = Path(filepath)
+        content_block, raw_text, filetype = prepare_document(str(path))
+
+        stored_name = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{path.name}"
+        stored_path = DOCUMENTS_DIR / stored_name
+        shutil.copy2(path, stored_path)
+
+        result = claude_client.analyze_document(content_block, path.name)
+
+        document_id = db.add_document(
+            filename=path.name,
+            stored_path=str(stored_path),
+            filetype=filetype,
+            raw_text=raw_text,
+            zusammenfassung=result.get("zusammenfassung", ""),
+        )
+        db.add_diagnoses(document_id, result.get("diagnosen", []))
+        db.add_medications(document_id, result.get("medikationen", []))
+        db.add_therapies(document_id, result.get("therapien", []))
+
+        return {"id": document_id, "filename": path.name}
+
+    def get_documents(self):
+        return db.list_documents()
+
+    def get_diagnoses(self):
+        return db.list_diagnoses()
+
+    def get_medications(self):
+        return db.list_medications()
+
+    def get_therapies(self):
+        return db.list_therapies()
+
+    def delete_document(self, document_id):
+        db.delete_document(document_id)
+        return {"ok": True}
+
+    def get_chat_history(self):
+        return db.list_chat_messages()
+
+    def send_chat_message(self, question):
+        history = db.list_chat_messages()
+        context_text = db.all_documents_context()
+        if not context_text.strip():
+            answer = "Es sind noch keine Dokumente erfasst. Bitte zuerst ueber 'Dokumente importieren' Unterlagen hinzufuegen."
+        else:
+            answer = claude_client.chat_query(question, context_text, history)
+
+        db.add_chat_message("user", question)
+        db.add_chat_message("assistant", answer)
+        return {"answer": answer}
+
+
+def main():
+    try:
+        updater.cleanup_after_update()
+        db.init_db()
+        api = Api()
+        webview.create_window(
+            f"MedDocSum {VERSION} - Medizinische Aktenverwaltung",
+            str(FRONTEND_DIR / "index.html"),
+            js_api=api,
+            width=1200,
+            height=800,
+            min_size=(900, 600),
+        )
+        webview.start()
+    except Exception:
+        # Ohne Konsolenfenster waeren Startfehler sonst unsichtbar.
+        config.LOG_PATH.write_text(traceback.format_exc(), encoding="utf-8")
+        raise
+
+
+if __name__ == "__main__":
+    main()
