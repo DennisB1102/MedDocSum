@@ -2,13 +2,13 @@
 import hashlib
 import json
 import threading
-from datetime import date
+from datetime import date, timedelta
 
 import claude_client
 import db
 
 # Erhoehen, wenn sich die Anfrage an Claude aendert, damit neu berechnet wird.
-RULES_VERSION = {"medikation": 4, "diagnosen": 2}
+RULES_VERSION = {"medikation": 4, "diagnosen": 2, "therapien": 1}
 
 _locks = {art: threading.Lock() for art in RULES_VERSION}
 
@@ -115,6 +115,82 @@ def apply_diagnosis_rules(entries, source):
     return result
 
 
+_ART = {
+    "eingriff": "Eingriff", "untersuchung": "Untersuchung", "behandlung": "Behandlung",
+    "kontrolle": "Kontrolle", "empfehlung": "Empfehlung", "sonstiges": "Sonstiges",
+}
+_OFFEN = {"empfohlen": "empfohlen", "geplant": "geplant", "laufend": "laufend"}
+_KEINE_THERAPIE = {
+    "klinikroutine": "Routine während eines Klinikaufenthalts",
+    "medikament": "Medikament, siehe Reiter Medikation",
+}
+
+
+def _german_date(value):
+    """JJJJ-MM-TT, JJJJ-MM oder JJJJ -> TT.MM.JJJJ usw.; anderes bleibt unveraendert."""
+    value = (value or "").strip()
+    parts = value.split("-")
+    if all(p.isdigit() for p in parts) and len(parts[0]) == 4:
+        return ".".join(reversed(parts))
+    return value
+
+
+def apply_therapy_rules(entries, source, today):
+    """Teilt in offene und durchgefuehrte Massnahmen; alles andere wird mit Grund ausgewiesen."""
+    items = _items(source)
+    result = {"offen": [], "durchgefuehrt": [], "nicht_uebernommen": []}
+    one_year_ago = (today - timedelta(days=365)).isoformat()
+    covered = set()
+    done = []
+    for entry in entries:
+        ids = [i for i in entry.get("ids", []) if i in items and i not in covered]
+        if not ids:
+            continue  # ohne Beleg in den Unterlagen
+        covered.update(ids)
+        stand = (entry.get("stand") or "").strip()
+
+        reason = _KEINE_THERAPIE.get(entry.get("art"))
+        if not reason and entry.get("status") == "ueberholt":
+            reason = "Durch neuere Unterlagen überholt"
+        if reason:
+            result["nicht_uebernommen"].append({"massnahme": entry.get("massnahme"), "grund": reason})
+            continue
+
+        row = {
+            "massnahme": entry.get("massnahme"),
+            "art": _ART.get(entry.get("art"), ""),
+            "datum": _german_date(entry.get("datum")),
+            "status": _OFFEN.get(entry.get("status"), "durchgeführt"),
+            "anmerkung": entry.get("anmerkung") or "",
+            "stand": _german_date(stand),
+            "quellen": sorted({items[i][1]["dokument"] for i in ids}, reverse=True),
+        }
+        if entry.get("status") in _OFFEN:
+            if stand and stand < one_year_ago:
+                row["anmerkung"] = " ".join(
+                    filter(None, ["Älter als 1 Jahr, bitte prüfen.", row["anmerkung"]])
+                )
+            result["offen"].append(row)
+        else:
+            done.append(((entry.get("datum") or stand), row))
+
+    result["offen"].sort(key=lambda r: ".".join(reversed(r["stand"].split("."))), reverse=True)
+    result["durchgefuehrt"] = [row for _, row in sorted(done, key=lambda d: d[0], reverse=True)]
+
+    # Nichts darf verschwinden: nicht zugeordnete Eintraege erscheinen unveraendert.
+    for item_id, (item, doc) in items.items():
+        if item_id in covered:
+            continue
+        status = (item.get("status") or "").lower()
+        key = "durchgefuehrt" if ("durchgef" in status or "abgeschlossen" in status) else "offen"
+        result[key].append({
+            "massnahme": item["massnahme"], "art": item.get("art"), "datum": item.get("datum"),
+            "status": item.get("status"), "anmerkung": _NICHT_ZUGEORDNET, "stand": "",
+            "quellen": [doc["dokument"]],
+        })
+    return result
+
+
 def _fingerprint(art, source):
     key = f"{RULES_VERSION[art]}|{json.dumps(source, sort_keys=True)}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
@@ -164,6 +240,27 @@ def current_diagnoses():
         result["error"] = f"Noch nicht zusammengeführt (Liste mit Wiederholungen): {error}"
         return result
     return apply_diagnosis_rules(entries, source)
+
+
+def current_therapies(today=None):
+    today = today or date.today()
+    entries, source, error = _entries("therapien")
+    if error:
+        result = apply_therapy_rules([], source, today)
+        for row in result["offen"] + result["durchgefuehrt"]:
+            row["anmerkung"] = ""
+        result["error"] = f"Noch nicht zusammengeführt (Liste mit Wiederholungen): {error}"
+        return result
+    return apply_therapy_rules(entries, source, today)
+
+
+def cached_therapies(today=None):
+    source = db.consolidation_source("therapien")
+    entries = _cached_entries("therapien", source)
+    if entries is None:
+        return None
+    result = apply_therapy_rules(entries, source, today or date.today())
+    return result["offen"] + result["durchgefuehrt"]
 
 
 def cached_medication(today=None):

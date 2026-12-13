@@ -113,8 +113,17 @@ async function refreshMedications() {
 }
 
 async function refreshTherapies() {
-  const rows = await window.pywebview.api.get_therapies();
-  document.getElementById("therapiesBody").innerHTML = rows
+  const openBody = document.getElementById("therapiesOpenBody");
+  const doneBody = document.getElementById("therapiesDoneBody");
+  const excluded = document.getElementById("therExcluded");
+  openBody.innerHTML = "";
+  doneBody.innerHTML = "";
+  excluded.hidden = true;
+  setStatusOn("therStatus", "Therapien werden zusammengeführt ...");
+
+  const res = await window.pywebview.api.get_therapies();
+  setStatusOn("therStatus", res.error || "", !!res.error);
+  openBody.innerHTML = res.offen
     .map(
       (r) => `
       <tr>
@@ -123,10 +132,30 @@ async function refreshTherapies() {
         <td>${escapeHtml(r.datum)}</td>
         <td>${escapeHtml(r.status)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
-        <td>${escapeHtml(r.quelle_datei)}</td>
+        <td>${escapeHtml(r.stand)}</td>
+        <td>${r.quellen.map(escapeHtml).join("<br>")}</td>
       </tr>`
     )
     .join("");
+  doneBody.innerHTML = res.durchgefuehrt
+    .map(
+      (r) => `
+      <tr>
+        <td>${escapeHtml(r.datum)}</td>
+        <td>${escapeHtml(r.massnahme)}</td>
+        <td>${escapeHtml(r.art)}</td>
+        <td>${escapeHtml(r.anmerkung)}</td>
+        <td>${r.quellen.map(escapeHtml).join("<br>")}</td>
+      </tr>`
+    )
+    .join("");
+
+  document.getElementById("therExcludedTitle").textContent =
+    `Nicht aufgeführt (${res.nicht_uebernommen.length})`;
+  document.getElementById("therExcludedBody").innerHTML = res.nicht_uebernommen
+    .map((r) => `<tr><td>${escapeHtml(r.massnahme)}</td><td>${escapeHtml(r.grund)}</td></tr>`)
+    .join("");
+  excluded.hidden = res.nicht_uebernommen.length === 0;
 }
 
 async function refreshChat() {

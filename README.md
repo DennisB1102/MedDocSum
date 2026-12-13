@@ -68,8 +68,8 @@ funktioniert.
   ICD-Code, Datum, Status und Quellen. Eingriffe werden getrennt ausgewiesen.
 - **Medikation**: Nur die Dauermedikation, je Wirkstoff einmal, mit Dosierung und
   Einnahmeschema. Ausgeschlossene Medikamente stehen mit Begruendung darunter.
-- **Therapie / Verfahrensweise**: Tabellarische Uebersicht aller Behandlungen,
-  Massnahmen und Empfehlungen inkl. Status und Quelldokument.
+- **Therapie / Verfahrensweise**: Behandlungen und Empfehlungen ohne Wiederholungen,
+  getrennt nach "Aktuell und offen" und "Durchgefuehrt".
 - **KI-Anfrage**: Freitext-Chat, der ausschliesslich auf Basis der bisher importierten
   Unterlagen antwortet (kein eigenstaendiges medizinisches Wissen/Beratung).
 

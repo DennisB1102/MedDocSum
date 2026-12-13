@@ -97,12 +97,29 @@
     </section>
 
     <section id="tab-therapien" class="tab-content">
+      <p class="list-hint">Automatisch aus den Unterlagen zusammengeführt. Offene Empfehlungen bitte mit den behandelnden Ärzten abgleichen.</p>
+      <div id="therStatus" class="status"></div>
+      <h3 class="group-title">Aktuell und offen</h3>
       <table>
         <thead>
-          <tr><th>Massnahme</th><th>Art</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quelle</th></tr>
+          <tr><th>Maßnahme</th><th>Art</th><th>Termin</th><th>Status</th><th>Anmerkung</th><th>Stand</th><th>Quellen</th></tr>
         </thead>
-        <tbody id="therapiesBody"></tbody>
+        <tbody id="therapiesOpenBody"></tbody>
       </table>
+      <h3 class="group-title">Durchgeführt</h3>
+      <table>
+        <thead>
+          <tr><th>Datum</th><th>Maßnahme</th><th>Art</th><th>Anmerkung</th><th>Quellen</th></tr>
+        </thead>
+        <tbody id="therapiesDoneBody"></tbody>
+      </table>
+      <details id="therExcluded" class="excluded no-print" hidden>
+        <summary id="therExcludedTitle"></summary>
+        <table>
+          <thead><tr><th>Eintrag</th><th>Grund</th></tr></thead>
+          <tbody id="therExcludedBody"></tbody>
+        </table>
+      </details>
     </section>
 
     <section id="tab-chat" class="tab-content">

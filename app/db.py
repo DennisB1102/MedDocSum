@@ -137,6 +137,7 @@ def list_documents():
 _CONSOLIDATION_TABLES = {
     "medikation": ("medications", "id, medikament, dosierung, datum, status, anmerkung"),
     "diagnosen": ("diagnoses", "id, diagnose, icd_code, datum, anmerkung"),
+    "therapien": ("therapies", "id, massnahme, art, datum, status, anmerkung"),
 }
 
 
@@ -175,22 +176,12 @@ def save_consolidation(art, fingerprint, daten):
         )
 
 
-def list_therapies():
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT therapies.*, documents.filename AS quelle_datei "
-            "FROM therapies JOIN documents ON documents.id = therapies.document_id "
-            "ORDER BY therapies.id DESC"
-        ).fetchall()
-        return [dict(r) for r in rows]
-
-
 def delete_document(document_id):
     with get_conn() as conn:
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
 
-def all_documents_context(dauermedikation=None, diagnosen=None):
+def all_documents_context(dauermedikation=None, diagnosen=None, therapien=None):
     """Kompakter Textkontext aus allen Dokumenten fuer KI-Anfragen (Chat)."""
     with get_conn() as conn:
         docs = conn.execute("SELECT id, filename, raw_text, zusammenfassung FROM documents ORDER BY id").fetchall()
@@ -231,6 +222,14 @@ def all_documents_context(dauermedikation=None, diagnosen=None):
                 f"Status: {d.get('status') or '-'}, Hinweis: {d.get('anmerkung') or '-'})"
             )
 
+    if therapien:
+        parts.append("--- Therapien und Verfahrensweise (zusammengefuehrt) ---")
+        for t in therapien:
+            parts.append(
+                f"- {t.get('massnahme')} (Status: {t.get('status') or '-'}, Datum: {t.get('datum') or '-'}, "
+                f"Stand: {t.get('stand') or '-'}, Hinweis: {t.get('anmerkung') or '-'})"
+            )
+
     if dauermedikation:
         parts.append("--- Aktuelle Dauermedikation (zusammengefuehrt) ---")
         for m in dauermedikation:
@@ -249,7 +248,7 @@ def all_documents_context(dauermedikation=None, diagnosen=None):
             )
 
     if ther:
-        parts.append("--- Alle erfassten Therapien/Massnahmen ---")
+        parts.append("--- Alle Therapienennungen je Dokument (mit Wiederholungen) ---")
         for t in ther:
             parts.append(
                 f"- {t['massnahme']} (Art: {t['art'] or '-'}, Datum: {t['datum'] or '-'}, "

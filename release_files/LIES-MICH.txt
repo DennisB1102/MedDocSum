@@ -19,7 +19,8 @@ Benutzung
 - Reiter "Diagnosen", "Medikation", "Therapie / Verfahrensweise": die
   automatisch erkannten Daten als Tabelle.
 - "Diagnosen" fuehrt jede Erkrankung nur einmal auf, "Medikation" zeigt nur die
-  Dauermedikation, je Wirkstoff einmal. Unter beiden Tabellen steht aufklappbar,
+  Dauermedikation, je Wirkstoff einmal. "Therapie / Verfahrensweise" trennt nach
+  "Aktuell und offen" und "Durchgefuehrt". Unter den Tabellen steht aufklappbar,
   was nicht uebernommen wurde und warum. Bitte mit den Originalbriefen und dem
   aktuellen Medikationsplan vergleichen.
 - Reiter "KI-Anfrage": Fragen zu den eingelesenen Unterlagen stellen.

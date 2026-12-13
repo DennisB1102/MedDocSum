@@ -102,7 +102,7 @@ class Api:
         return consolidation.current_medication()
 
     def get_therapies(self):
-        return db.list_therapies()
+        return consolidation.current_therapies()
 
     def delete_document(self, document_id):
         db.delete_document(document_id)
@@ -114,7 +114,7 @@ class Api:
     def send_chat_message(self, question):
         history = db.list_chat_messages()
         context_text = db.all_documents_context(
-            consolidation.cached_medication(), consolidation.cached_diagnoses()
+            consolidation.cached_medication(), consolidation.cached_diagnoses(), consolidation.cached_therapies()
         )
         if not context_text.strip():
             answer = "Es sind noch keine Dokumente erfasst. Bitte zuerst ueber 'Dokumente importieren' Unterlagen hinzufuegen."
