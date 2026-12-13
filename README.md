@@ -64,8 +64,10 @@ funktioniert.
 - **Dokumente importieren**: Ueber den Button oben rechts einen nativen Datei-Dialog
   oeffnen (Mehrfachauswahl moeglich). Jedes Dokument wird an Claude geschickt, das
   Diagnosen und Therapien strukturiert extrahiert.
-- **Diagnosen**: Tabellarische Uebersicht aller erkannten Diagnosen inkl. ICD-Code,
-  Datum und Quelldokument.
+- **Diagnosen**: Jede Erkrankung einmal, ueber alle Dokumente zusammengefuehrt, mit
+  ICD-Code, Datum, Status und Quellen. Eingriffe werden getrennt ausgewiesen.
+- **Medikation**: Nur die Dauermedikation, je Wirkstoff einmal, mit Dosierung und
+  Einnahmeschema. Ausgeschlossene Medikamente stehen mit Begruendung darunter.
 - **Therapie / Verfahrensweise**: Tabellarische Uebersicht aller Behandlungen,
   Massnahmen und Empfehlungen inkl. Status und Quelldokument.
 - **KI-Anfrage**: Freitext-Chat, der ausschliesslich auf Basis der bisher importierten

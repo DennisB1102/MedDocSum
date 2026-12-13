@@ -18,6 +18,10 @@ Benutzung
   Word, Textdatei oder Foto). Mehrfachauswahl ist moeglich.
 - Reiter "Diagnosen", "Medikation", "Therapie / Verfahrensweise": die
   automatisch erkannten Daten als Tabelle.
+- "Diagnosen" fuehrt jede Erkrankung nur einmal auf, "Medikation" zeigt nur die
+  Dauermedikation, je Wirkstoff einmal. Unter beiden Tabellen steht aufklappbar,
+  was nicht uebernommen wurde und warum. Bitte mit den Originalbriefen und dem
+  aktuellen Medikationsplan vergleichen.
 - Reiter "KI-Anfrage": Fragen zu den eingelesenen Unterlagen stellen.
 
 Hinweise

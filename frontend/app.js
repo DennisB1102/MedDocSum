@@ -50,36 +50,66 @@ async function refreshDocuments() {
 }
 
 async function refreshDiagnoses() {
-  const rows = await window.pywebview.api.get_diagnoses();
-  document.getElementById("diagnosesBody").innerHTML = rows
+  const body = document.getElementById("diagnosesBody");
+  const excluded = document.getElementById("diagExcluded");
+  body.innerHTML = "";
+  excluded.hidden = true;
+  setStatusOn("diagStatus", "Diagnosen werden zusammengeführt ...");
+
+  const res = await window.pywebview.api.get_diagnoses();
+  setStatusOn("diagStatus", res.error || "", !!res.error);
+  body.innerHTML = res.diagnosen
     .map(
       (r) => `
       <tr>
         <td>${escapeHtml(r.diagnose)}</td>
         <td>${escapeHtml(r.icd_code)}</td>
         <td>${escapeHtml(r.datum)}</td>
+        <td>${escapeHtml(r.status)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
-        <td>${escapeHtml(r.quelle_datei)}</td>
+        <td>${r.quellen.map(escapeHtml).join("<br>")}</td>
       </tr>`
     )
     .join("");
+
+  document.getElementById("diagExcludedTitle").textContent =
+    `Nicht als Diagnose geführt (${res.nicht_uebernommen.length})`;
+  document.getElementById("diagExcludedBody").innerHTML = res.nicht_uebernommen
+    .map((r) => `<tr><td>${escapeHtml(r.diagnose)}</td><td>${escapeHtml(r.grund)}</td></tr>`)
+    .join("");
+  excluded.hidden = res.nicht_uebernommen.length === 0;
 }
 
 async function refreshMedications() {
-  const rows = await window.pywebview.api.get_medications();
-  document.getElementById("medicationsBody").innerHTML = rows
+  const body = document.getElementById("medicationsBody");
+  const excluded = document.getElementById("medExcluded");
+  body.innerHTML = "";
+  excluded.hidden = true;
+  setStatusOn("medStatus", "Dauermedikation wird ermittelt ...");
+
+  const res = await window.pywebview.api.get_medications();
+  setStatusOn("medStatus", res.error || "", !!res.error);
+  body.innerHTML = res.dauermedikation
     .map(
       (r) => `
       <tr>
+        <td>${escapeHtml(r.wirkstoff)}</td>
         <td>${escapeHtml(r.medikament)}</td>
         <td>${escapeHtml(r.dosierung)}</td>
-        <td>${escapeHtml(r.datum)}</td>
-        <td>${escapeHtml(r.status)}</td>
+        <td>${escapeHtml(r.einnahme)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
-        <td>${escapeHtml(r.quelle_datei)}</td>
+        <td>${escapeHtml(r.stand)}</td>
+        <td>${escapeHtml(r.quelle)}</td>
       </tr>`
     )
     .join("");
+
+  document.getElementById("medExcludedTitle").textContent =
+    `Nicht in der Dauermedikation (${res.nicht_uebernommen.length})`;
+  document.getElementById("medExcludedBody").innerHTML = res.nicht_uebernommen
+    .map((r) => `<tr><td>${escapeHtml(r.medikament)}</td><td>${escapeHtml(r.grund)}</td></tr>`)
+    .join("");
+  excluded.hidden = res.nicht_uebernommen.length === 0;
 }
 
 async function refreshTherapies() {

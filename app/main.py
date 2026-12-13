@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import db
 import claude_client
+import consolidation
 import config
 import updater
 from config import DOCUMENTS_DIR, FRONTEND_DIR
@@ -83,6 +84,7 @@ class Api:
             filetype=filetype,
             raw_text=raw_text,
             zusammenfassung=result.get("zusammenfassung", ""),
+            dokumentdatum=result.get("dokumentdatum", ""),
         )
         db.add_diagnoses(document_id, result.get("diagnosen", []))
         db.add_medications(document_id, result.get("medikationen", []))
@@ -94,10 +96,10 @@ class Api:
         return db.list_documents()
 
     def get_diagnoses(self):
-        return db.list_diagnoses()
+        return consolidation.current_diagnoses()
 
     def get_medications(self):
-        return db.list_medications()
+        return consolidation.current_medication()
 
     def get_therapies(self):
         return db.list_therapies()
@@ -111,7 +113,9 @@ class Api:
 
     def send_chat_message(self, question):
         history = db.list_chat_messages()
-        context_text = db.all_documents_context()
+        context_text = db.all_documents_context(
+            consolidation.cached_medication(), consolidation.cached_diagnoses()
+        )
         if not context_text.strip():
             answer = "Es sind noch keine Dokumente erfasst. Bitte zuerst ueber 'Dokumente importieren' Unterlagen hinzufuegen."
         else:

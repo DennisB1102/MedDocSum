@@ -216,6 +216,10 @@ tr:last-child td { border-bottom: none; }
 }
 .whats-new .notes:empty { display: none; }
 
+.list-hint { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.excluded { margin-top: 16px; font-size: 14px; }
+.excluded summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+
 .print-btn { margin-left: auto; align-self: center; padding: 6px 14px; }
 .print-header { display: none; }
 

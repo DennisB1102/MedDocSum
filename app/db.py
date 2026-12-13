@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -12,7 +13,15 @@ CREATE TABLE IF NOT EXISTS documents (
     filetype TEXT NOT NULL,
     upload_date TEXT NOT NULL,
     raw_text TEXT,
-    zusammenfassung TEXT
+    zusammenfassung TEXT,
+    dokumentdatum TEXT
+);
+
+-- Zwischenspeicher der zusammengefuehrten Listen (eine Zeile je Art).
+CREATE TABLE IF NOT EXISTS zusammenfuehrung (
+    art TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    daten TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS diagnoses (
@@ -65,23 +74,27 @@ def get_conn():
         conn.close()
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def init_db():
     with get_conn() as conn:
         conn.executescript(SCHEMA)
-        # Grundlage fuer kuenftige Schema-Migrationen bei Updates.
+        # Migrationen fuer Datenbanken aus aelteren Versionen.
+        columns = [r["name"] for r in conn.execute("PRAGMA table_info(documents)")]
+        if "dokumentdatum" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN dokumentdatum TEXT")
         if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
-def add_document(filename, stored_path, filetype, raw_text, zusammenfassung):
+def add_document(filename, stored_path, filetype, raw_text, zusammenfassung, dokumentdatum=None):
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO documents (filename, stored_path, filetype, upload_date, raw_text, zusammenfassung) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (filename, stored_path, filetype, datetime.now().isoformat(timespec="seconds"), raw_text, zusammenfassung),
+            "INSERT INTO documents (filename, stored_path, filetype, upload_date, raw_text, zusammenfassung, dokumentdatum) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (filename, stored_path, filetype, datetime.now().isoformat(timespec="seconds"), raw_text, zusammenfassung,
+             dokumentdatum),
         )
         return cur.lastrowid
 
@@ -121,24 +134,45 @@ def list_documents():
         return [dict(r) for r in rows]
 
 
-def list_diagnoses():
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT diagnoses.*, documents.filename AS quelle_datei "
-            "FROM diagnoses JOIN documents ON documents.id = diagnoses.document_id "
-            "ORDER BY diagnoses.id DESC"
-        ).fetchall()
-        return [dict(r) for r in rows]
+_CONSOLIDATION_TABLES = {
+    "medikation": ("medications", "id, medikament, dosierung, datum, status, anmerkung"),
+    "diagnosen": ("diagnoses", "id, diagnose, icd_code, datum, anmerkung"),
+}
 
 
-def list_medications():
+def consolidation_source(art):
+    """Alle erfassten Eintraege je Dokument - Grundlage fuer die Zusammenfuehrung."""
+    table, columns = _CONSOLIDATION_TABLES[art]
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT medications.*, documents.filename AS quelle_datei "
-            "FROM medications JOIN documents ON documents.id = medications.document_id "
-            "ORDER BY medications.id DESC"
+        docs = conn.execute(
+            "SELECT id, filename, dokumentdatum, zusammenfassung, raw_text FROM documents ORDER BY id"
         ).fetchall()
-        return [dict(r) for r in rows]
+        source = []
+        for d in docs:
+            rows = conn.execute(f"SELECT {columns} FROM {table} WHERE document_id = ? ORDER BY id", (d["id"],)).fetchall()
+            if rows:
+                source.append({
+                    "dokument": d["filename"],
+                    "dokumentdatum": d["dokumentdatum"] or "",
+                    "zusammenfassung": d["zusammenfassung"] or "",
+                    "dokumentanfang": (d["raw_text"] or "")[:600],
+                    "eintraege": [dict(r) for r in rows],
+                })
+        return source
+
+
+def get_consolidation(art):
+    with get_conn() as conn:
+        row = conn.execute("SELECT fingerprint, daten FROM zusammenfuehrung WHERE art = ?", (art,)).fetchone()
+        return (row["fingerprint"], json.loads(row["daten"])) if row else None
+
+
+def save_consolidation(art, fingerprint, daten):
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO zusammenfuehrung (art, fingerprint, daten) VALUES (?, ?, ?)",
+            (art, fingerprint, json.dumps(daten, ensure_ascii=False)),
+        )
 
 
 def list_therapies():
@@ -156,7 +190,7 @@ def delete_document(document_id):
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
 
-def all_documents_context():
+def all_documents_context(dauermedikation=None, diagnosen=None):
     """Kompakter Textkontext aus allen Dokumenten fuer KI-Anfragen (Chat)."""
     with get_conn() as conn:
         docs = conn.execute("SELECT id, filename, raw_text, zusammenfassung FROM documents ORDER BY id").fetchall()
@@ -185,12 +219,29 @@ def all_documents_context():
             parts.append(f"Volltext:\n{text}")
 
     if diag:
-        parts.append("--- Alle erfassten Diagnosen ---")
+        parts.append("--- Alle Diagnosenennungen je Dokument (mit Wiederholungen) ---")
         for d in diag:
             parts.append(f"- {d['diagnose']} (ICD: {d['icd_code'] or '-'}, Datum: {d['datum'] or '-'}, Quelle: {d['quelle_datei']})")
 
+    if diagnosen:
+        parts.append("--- Diagnosen (zusammengefuehrt) ---")
+        for d in diagnosen:
+            parts.append(
+                f"- {d.get('diagnose')} (ICD: {d.get('icd_code') or '-'}, Datum: {d.get('datum') or '-'}, "
+                f"Status: {d.get('status') or '-'}, Hinweis: {d.get('anmerkung') or '-'})"
+            )
+
+    if dauermedikation:
+        parts.append("--- Aktuelle Dauermedikation (zusammengefuehrt) ---")
+        for m in dauermedikation:
+            parts.append(
+                f"- {m.get('wirkstoff')} / {m.get('medikament')} (Dosierung: {m.get('dosierung') or '-'}, "
+                f"Einnahme: {m.get('einnahme') or '-'}, "
+                f"Stand: {m.get('stand') or '-'}, Hinweis: {m.get('anmerkung') or '-'})"
+            )
+
     if med:
-        parts.append("--- Alle erfassten Medikationen ---")
+        parts.append("--- Alle in Dokumenten erwaehnten Medikamente (auch fruehere und einmalige Gaben) ---")
         for m in med:
             parts.append(
                 f"- {m['medikament']} (Dosierung: {m['dosierung'] or '-'}, Datum: {m['datum'] or '-'}, "

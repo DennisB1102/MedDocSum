@@ -61,21 +61,39 @@
     </section>
 
     <section id="tab-diagnosen" class="tab-content">
+      <p class="list-hint">Diagnosen, automatisch aus den Unterlagen zusammengeführt. Bitte mit den Originalbriefen abgleichen.</p>
+      <div id="diagStatus" class="status"></div>
       <table>
         <thead>
-          <tr><th>Diagnose</th><th>ICD-Code</th><th>Datum</th><th>Anmerkung</th><th>Quelle</th></tr>
+          <tr><th>Diagnose</th><th>ICD-Code</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quellen</th></tr>
         </thead>
         <tbody id="diagnosesBody"></tbody>
       </table>
+      <details id="diagExcluded" class="excluded no-print" hidden>
+        <summary id="diagExcludedTitle"></summary>
+        <table>
+          <thead><tr><th>Eintrag</th><th>Grund</th></tr></thead>
+          <tbody id="diagExcludedBody"></tbody>
+        </table>
+      </details>
     </section>
 
     <section id="tab-medikation" class="tab-content">
+      <p class="list-hint">Dauermedikation, automatisch aus den Unterlagen zusammengeführt. Bitte mit dem aktuellen Medikationsplan abgleichen.</p>
+      <div id="medStatus" class="status"></div>
       <table>
         <thead>
-          <tr><th>Medikament</th><th>Dosierung</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quelle</th></tr>
+          <tr><th>Wirkstoff</th><th>Präparat</th><th>Dosierung</th><th>Einnahme</th><th>Anmerkung</th><th>Stand</th><th>Quelle</th></tr>
         </thead>
         <tbody id="medicationsBody"></tbody>
       </table>
+      <details id="medExcluded" class="excluded no-print" hidden>
+        <summary id="medExcludedTitle"></summary>
+        <table>
+          <thead><tr><th>Medikament</th><th>Grund</th></tr></thead>
+          <tbody id="medExcludedBody"></tbody>
+        </table>
+      </details>
     </section>
 
     <section id="tab-therapien" class="tab-content">
