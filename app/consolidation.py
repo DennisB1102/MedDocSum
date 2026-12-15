@@ -263,6 +263,15 @@ def cached_therapies(today=None):
     return result["offen"] + result["durchgefuehrt"]
 
 
+def refresh_all():
+    """Berechnet alle drei Listen gleichzeitig, damit die Reiter danach sofort aus dem Zwischenspeicher laden."""
+    threads = [threading.Thread(target=fn) for fn in (current_diagnoses, current_medication, current_therapies)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+
 def cached_medication(today=None):
     """Aus dem Zwischenspeicher ohne API-Aufruf, sonst None."""
     source = db.consolidation_source("medikation")

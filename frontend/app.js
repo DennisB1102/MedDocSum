@@ -268,25 +268,92 @@ async function installUpdate() {
   }
 }
 
+function formatRemaining(seconds) {
+  if (seconds < 5) return "gleich fertig";
+  const s = Math.round(seconds / 5) * 5;
+  if (s < 60) return `ca. ${s} Sek.`;
+  return `ca. ${Math.floor(s / 60)} Min. ${String(s % 60).padStart(2, "0")} Sek.`;
+}
+
+function showImportProgress(p) {
+  const dialog = document.getElementById("importDialog");
+  document.getElementById("importBar").style.width = `${p.percent}%`;
+  document.getElementById("importPercent").textContent = `${Math.round(p.percent)} %`;
+  document.querySelector("#importDialog .progress").setAttribute("aria-valuenow", Math.round(p.percent));
+
+  if (p.phase === "zusammenfuehren") {
+    document.getElementById("importFile").textContent = "Diagnosen, Medikation und Therapien werden zusammengeführt ...";
+  } else {
+    const count = p.total > 1 ? `Datei ${p.index} von ${p.total}: ` : "";
+    document.getElementById("importFile").textContent = `${count}${p.filename} wird analysiert ...`;
+  }
+  document.getElementById("importRemaining").textContent = `Verbleibend: ${formatRemaining(p.remaining_seconds)}`;
+  return dialog;
+}
+
+async function runImportProgress() {
+  const dialog = document.getElementById("importDialog");
+  const errors = document.getElementById("importErrors");
+  errors.textContent = "";
+  document.getElementById("importClose").hidden = true;
+  document.getElementById("importTitle").textContent = "Dokumente werden importiert";
+  showImportProgress({ percent: 0, phase: "datei", index: 1, total: 1, filename: "", remaining_seconds: 60 });
+  dialog.showModal();
+
+  let p;
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    p = await window.pywebview.api.get_import_progress();
+    if (p && !p.finished) showImportProgress(p);
+  } while (p && !p.finished);
+  return p;
+}
+
 function setupImport() {
-  document.getElementById("importBtn").addEventListener("click", async () => {
-    setStatus("Importiere und analysiere Dokumente...");
+  const dialog = document.getElementById("importDialog");
+  // Waehrend des Imports laesst sich das Fenster nicht mit Esc schliessen.
+  dialog.addEventListener("cancel", (ev) => {
+    if (!document.getElementById("importClose").hidden) return;
+    ev.preventDefault();
+  });
+
+  const btn = document.getElementById("importBtn");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
     try {
-      const result = await window.pywebview.api.import_documents();
-      const okCount = result.imported.length;
-      const errCount = result.errors.length;
-      if (okCount === 0 && errCount === 0) {
-        setStatus("");
+      const start = await window.pywebview.api.import_documents();
+      if (!start.ok) {
+        setStatus(start.error, true);
         return;
       }
+      if (!start.started) return;
+
+      setStatus("");
+      const result = await runImportProgress();
+      const okCount = result.imported.length;
+      const errCount = result.errors.length;
+      await refreshAll();
+
       let msg = okCount ? `${okCount} Dokument(e) erfolgreich importiert.` : "";
       if (errCount) {
-        msg += ` Fehler bei: ${result.errors.map((e) => `${e.filename} (${e.error})`).join(", ")}`;
+        document.getElementById("importTitle").textContent = "Import abgeschlossen";
+        document.getElementById("importFile").textContent = msg;
+        document.getElementById("importBar").style.width = "100%";
+        document.getElementById("importPercent").textContent = "100 %";
+        document.getElementById("importRemaining").textContent = "";
+        document.getElementById("importErrors").textContent =
+          "Fehler bei: " + result.errors.map((e) => `${e.filename} (${e.error})`).join(", ");
+        document.getElementById("importClose").hidden = false;
+        msg += ` Fehler bei ${errCount} Datei(en).`;
+      } else {
+        dialog.close();
       }
       setStatus(msg, errCount > 0 && okCount === 0);
-      await refreshAll();
     } catch (err) {
+      dialog.close();
       setStatus(`Fehler: ${err}`, true);
+    } finally {
+      btn.disabled = false;
     }
   });
 }

@@ -131,6 +131,20 @@
     </section>
   </main>
 
+  <dialog id="importDialog" class="whats-new import-dialog">
+    <h3 id="importTitle">Dokumente werden importiert</h3>
+    <div id="importFile" class="import-file"></div>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+      <div id="importBar" class="progress-bar"></div>
+    </div>
+    <div class="import-numbers">
+      <span id="importPercent">0 %</span>
+      <span id="importRemaining"></span>
+    </div>
+    <div id="importErrors" class="notes"></div>
+    <form method="dialog" id="importClose" hidden><button class="primary">OK</button></form>
+  </dialog>
+
   <dialog id="whatsNewDialog" class="whats-new">
     <h3 id="whatsNewTitle"></h3>
     <div id="whatsNewNotes" class="notes"></div>

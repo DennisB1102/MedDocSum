@@ -13,6 +13,7 @@ import db
 import claude_client
 import consolidation
 import config
+import importer
 import updater
 from config import DOCUMENTS_DIR, FRONTEND_DIR
 from document_parser import prepare_document
@@ -22,6 +23,8 @@ from version import VERSION
 class Api:
     def __init__(self, existing_install=False):
         self._existing_install = existing_install
+        self._job = None
+        self._job_lock = threading.Lock()
 
     def get_whats_new(self):
         return updater.whats_new(self._existing_install)
@@ -47,8 +50,7 @@ class Api:
         return result
 
     def import_documents(self):
-        """Oeffnet den nativen Datei-Dialog, liest die ausgewaehlten Dateien ein,
-        schickt sie an Claude zur Extraktion und speichert das Ergebnis lokal."""
+        """Oeffnet den nativen Datei-Dialog und startet den Import im Hintergrund."""
         file_types = (
             "Medizinische Dokumente (*.pdf;*.docx;*.txt;*.png;*.jpg;*.jpeg)",
             "Alle Dateien (*.*)",
@@ -57,16 +59,19 @@ class Api:
             webview.OPEN_DIALOG, allow_multiple=True, file_types=file_types
         )
         if not paths:
-            return {"ok": True, "imported": [], "errors": []}
+            return {"ok": True, "started": 0}
+        return self._start_import(paths)
 
-        imported, errors = [], []
-        for p in paths:
-            try:
-                imported.append(self._import_single(p))
-            except Exception as exc:  # zeige Fehler pro Datei an, breche nicht komplett ab
-                errors.append({"filename": Path(p).name, "error": str(exc)})
+    def _start_import(self, paths):
+        with self._job_lock:
+            if self._job and not self._job.finished:
+                return {"ok": False, "error": "Es läuft bereits ein Import."}
+            self._job = importer.ImportJob(paths, self._import_single, consolidation.refresh_all)
+            self._job.start()
+        return {"ok": True, "started": len(paths)}
 
-        return {"ok": True, "imported": imported, "errors": errors}
+    def get_import_progress(self):
+        return self._job.snapshot() if self._job else None
 
     def _import_single(self, filepath):
         path = Path(filepath)
