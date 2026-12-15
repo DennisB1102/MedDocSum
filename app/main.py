@@ -1,8 +1,6 @@
-import shutil
 import sys
 import threading
 import traceback
-from datetime import datetime
 from pathlib import Path
 
 import webview
@@ -13,9 +11,10 @@ import db
 import claude_client
 import consolidation
 import config
+import documents
 import importer
 import updater
-from config import DOCUMENTS_DIR, FRONTEND_DIR
+from config import FRONTEND_DIR
 from document_parser import prepare_document
 from version import VERSION
 
@@ -66,36 +65,47 @@ class Api:
         with self._job_lock:
             if self._job and not self._job.finished:
                 return {"ok": False, "error": "Es läuft bereits ein Import."}
-            self._job = importer.ImportJob(paths, self._import_single, consolidation.refresh_all)
-            self._job.start()
+            job = importer.ImportJob(
+                paths, lambda p: self._import_single(p, lambda: job.cancelled), consolidation.refresh_all
+            )
+            self._job = job
+            job.start()
         return {"ok": True, "started": len(paths)}
+
+    def cancel_import(self):
+        if self._job:
+            self._job.cancel()
+        return {"ok": True}
+
+    def open_document(self, name):
+        return documents.open_document(name)
 
     def get_import_progress(self):
         return self._job.snapshot() if self._job else None
 
-    def _import_single(self, filepath):
+    def _import_single(self, filepath, cancelled=lambda: False):
         path = Path(filepath)
         content_block, raw_text, filetype = prepare_document(str(path))
-
-        stored_name = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{path.name}"
-        stored_path = DOCUMENTS_DIR / stored_name
-        shutil.copy2(path, stored_path)
-
         result = claude_client.analyze_document(content_block, path.name)
+        if cancelled():
+            raise importer.Cancelled()  # nichts ablegen, nichts speichern
 
+        # Erst nach erfolgreicher Analyse ablegen, damit im Ordner keine Reste fehlgeschlagener Importe liegen.
+        stored_path = documents.store(path, documents.suggest_name(path.name, result))
         document_id = db.add_document(
-            filename=path.name,
+            filename=stored_path.name,
             stored_path=str(stored_path),
             filetype=filetype,
             raw_text=raw_text,
             zusammenfassung=result.get("zusammenfassung", ""),
             dokumentdatum=result.get("dokumentdatum", ""),
+            originalname=path.name,
         )
         db.add_diagnoses(document_id, result.get("diagnosen", []))
         db.add_medications(document_id, result.get("medikationen", []))
         db.add_therapies(document_id, result.get("therapien", []))
 
-        return {"id": document_id, "filename": path.name}
+        return {"id": document_id, "filename": stored_path.name}
 
     def get_documents(self):
         return db.list_documents()
@@ -136,6 +146,7 @@ def main():
         updater.cleanup_after_update()
         existing_install = config.DB_PATH.exists()
         db.init_db()
+        documents.migrate()
         api = Api(existing_install)
         webview.create_window(
             f"MedDocSum {VERSION} - Medizinische Aktenverwaltung",

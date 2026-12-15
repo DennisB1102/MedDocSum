@@ -11,6 +11,10 @@ FINISH_SECONDS = 10.0  # Diagnosen, Medikation und Therapien werden parallel zus
 MIN_REMAINING_FRACTION = 0.15  # dauert etwas laenger als erwartet, bleibt die Restzeit knapp ueber 0
 
 
+class Cancelled(Exception):
+    """Wird von der Importfunktion geworfen, wenn der Import abgebrochen wurde; nichts wurde gespeichert."""
+
+
 class Estimator:
     def __init__(self, sizes):
         self._sizes = list(sizes)
@@ -51,6 +55,7 @@ class ImportJob:
         self._finish_start = None
         self._imported = []
         self._errors = []
+        self._cancelled = False
 
     @staticmethod
     def _size(path):
@@ -63,6 +68,17 @@ class ImportJob:
     def finished(self):
         return self._phase == "fertig"
 
+    @property
+    def cancelled(self):
+        return self._cancelled
+
+    def cancel(self):
+        """Beendet den Import sofort aus Sicht der Oberflaeche. Eine bereits laufende Analyse wird noch
+        zu Ende gefuehrt, ihr Ergebnis aber verworfen; bereits importierte Dokumente bleiben erhalten."""
+        with self._lock:
+            self._cancelled = True
+            self._phase = "fertig"
+
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -71,19 +87,28 @@ class ImportJob:
             self._started = self._clock()
         for index, path in enumerate(self._paths):
             with self._lock:
+                if self._cancelled:
+                    return
                 self._index, self._phase, self._file_start = index, "datei", self._clock()
             try:
                 result = self._import_one(path)
+            except Cancelled:
+                return
             except Exception as exc:  # Fehler pro Datei melden, den Rest weiter importieren
                 with self._lock:
-                    self._errors.append({"filename": Path(path).name, "error": str(exc)})
+                    if not self._cancelled:
+                        self._errors.append({"filename": Path(path).name, "error": str(exc)})
                 continue
             with self._lock:
+                if self._cancelled:
+                    return
                 self._imported.append(result)
                 self._estimator.record(index, self._clock() - self._file_start)
 
         if self._imported and self._finish:
             with self._lock:
+                if self._cancelled:
+                    return
                 self._phase, self._finish_start = "zusammenfuehren", self._clock()
             try:
                 self._finish()
@@ -113,6 +138,7 @@ class ImportJob:
                 "filename": Path(self._paths[self._index]).name if self._paths else "",
                 "imported": list(self._imported),
                 "errors": list(self._errors),
+                "cancelled": self._cancelled,
             }
             if self._phase == "fertig":
                 return {**base, "finished": True, "phase": "fertig", "percent": 100, "remaining_seconds": 0}

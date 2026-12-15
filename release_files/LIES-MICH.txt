@@ -23,6 +23,10 @@ Benutzung
   "Aktuell und offen" und "Durchgefuehrt". Unter den Tabellen steht aufklappbar,
   was nicht uebernommen wurde und warum. Bitte mit den Originalbriefen und dem
   aktuellen Medikationsplan vergleichen.
+- Die importierten Dokumente werden im Ordner "documents" neben MedDocSum.exe
+  abgelegt und dabei sinnvoll benannt (Datum_Art_Einrichtung_Thema). Ein Klick
+  auf eine Quelle in den Tabellen oeffnet das Dokument. Den Ordner bitte nicht
+  loeschen; beim Verschieben der exe den Ordner "documents" mitnehmen.
 - Reiter "KI-Anfrage": Fragen zu den eingelesenen Unterlagen stellen.
 
 Hinweise

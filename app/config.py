@@ -14,13 +14,35 @@ else:
     RESOURCE_DIR = USER_DIR
 
 DATA_DIR = USER_DIR / "data"
-DOCUMENTS_DIR = DATA_DIR / "documents"
+# Bisheriger Ablageort der Dokumente (vor Version 1.4.0); dient auch als Ausweichort.
+LEGACY_DOCUMENTS_DIR = DATA_DIR / "documents"
 DB_PATH = DATA_DIR / "medakte.db"
 ENV_PATH = USER_DIR / ".env"
 LOG_PATH = USER_DIR / "fehler.log"
 STATE_PATH = USER_DIR / "state.json"
 FRONTEND_DIR = RESOURCE_DIR / "frontend"
 
+
+
+def pick_documents_dir(exe_dir, fallback):
+    """Ordner 'documents' neben der exe; ist dort kein Schreiben moeglich, der Ausweichort."""
+    candidate = Path(exe_dir) / "documents"
+    try:
+        candidate.mkdir(exist_ok=True)
+        probe = candidate / ".schreibtest"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        return candidate
+    except OSError:
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+if getattr(sys, "frozen", False):
+    DOCUMENTS_DIR = pick_documents_dir(Path(sys.executable).resolve().parent, LEGACY_DOCUMENTS_DIR)
+else:
+    DOCUMENTS_DIR = LEGACY_DOCUMENTS_DIR
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
 load_dotenv(ENV_PATH)
 

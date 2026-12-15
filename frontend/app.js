@@ -4,6 +4,41 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function escapeAttr(str) {
+  return escapeHtml(str).replace(/"/g, "&quot;");
+}
+
+// Quelle als Link, ein Klick oeffnet das Dokument im Standardprogramm.
+function docLink(name) {
+  if (!name) return "";
+  // Umbruchmoeglichkeit nach jedem Unterstrich, damit lange Namen nicht mitten im Datum brechen.
+  const label = escapeHtml(name).replace(/_/g, "_<wbr>");
+  return `<a href="#" class="doc-link" data-doc="${escapeAttr(name)}">${label}</a>`;
+}
+
+let toastTimer = null;
+function showToast(text) {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 6000);
+}
+
+function setupDocLinks() {
+  document.addEventListener("click", async (ev) => {
+    const link = ev.target.closest(".doc-link");
+    if (!link) return;
+    ev.preventDefault();
+    try {
+      const res = await window.pywebview.api.open_document(link.dataset.doc);
+      if (!res.ok) showToast(res.error);
+    } catch (err) {
+      showToast(`Fehler: ${err}`);
+    }
+  });
+}
+
 function preparePrint() {
   const active = document.querySelector(".tab-btn.active");
   document.getElementById("printTitle").textContent = active ? active.textContent : "";
@@ -33,7 +68,7 @@ async function refreshDocuments() {
       (d) => `
       <tr>
         <td>${escapeHtml(d.upload_date)}</td>
-        <td>${escapeHtml(d.filename)}</td>
+        <td${d.originalname && d.originalname !== d.filename ? ` title="Originalname: ${escapeAttr(d.originalname)}"` : ""}>${docLink(d.filename)}</td>
         <td>${escapeHtml(d.filetype)}</td>
         <td>${escapeHtml(d.zusammenfassung)}</td>
         <td class="no-print"><button class="link-btn" data-id="${d.id}">Loeschen</button></td>
@@ -67,7 +102,7 @@ async function refreshDiagnoses() {
         <td>${escapeHtml(r.datum)}</td>
         <td>${escapeHtml(r.status)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
-        <td>${r.quellen.map(escapeHtml).join("<br>")}</td>
+        <td>${r.quellen.map(docLink).join("<br>")}</td>
       </tr>`
     )
     .join("");
@@ -99,7 +134,7 @@ async function refreshMedications() {
         <td>${escapeHtml(r.einnahme)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
         <td>${escapeHtml(r.stand)}</td>
-        <td>${escapeHtml(r.quelle)}</td>
+        <td>${docLink(r.quelle)}</td>
       </tr>`
     )
     .join("");
@@ -133,7 +168,7 @@ async function refreshTherapies() {
         <td>${escapeHtml(r.status)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
         <td>${escapeHtml(r.stand)}</td>
-        <td>${r.quellen.map(escapeHtml).join("<br>")}</td>
+        <td>${r.quellen.map(docLink).join("<br>")}</td>
       </tr>`
     )
     .join("");
@@ -145,7 +180,7 @@ async function refreshTherapies() {
         <td>${escapeHtml(r.massnahme)}</td>
         <td>${escapeHtml(r.art)}</td>
         <td>${escapeHtml(r.anmerkung)}</td>
-        <td>${r.quellen.map(escapeHtml).join("<br>")}</td>
+        <td>${r.quellen.map(docLink).join("<br>")}</td>
       </tr>`
     )
     .join("");
@@ -293,9 +328,10 @@ function showImportProgress(p) {
 
 async function runImportProgress() {
   const dialog = document.getElementById("importDialog");
-  const errors = document.getElementById("importErrors");
-  errors.textContent = "";
+  document.getElementById("importErrors").textContent = "";
   document.getElementById("importClose").hidden = true;
+  document.getElementById("importCancel").hidden = false;
+  document.getElementById("importCancel").disabled = false;
   document.getElementById("importTitle").textContent = "Dokumente werden importiert";
   showImportProgress({ percent: 0, phase: "datei", index: 1, total: 1, filename: "", remaining_seconds: 60 });
   dialog.showModal();
@@ -311,10 +347,16 @@ async function runImportProgress() {
 
 function setupImport() {
   const dialog = document.getElementById("importDialog");
-  // Waehrend des Imports laesst sich das Fenster nicht mit Esc schliessen.
+  // Waehrend des Imports laesst sich das Fenster nicht mit Esc schliessen, nur ueber "Abbrechen".
   dialog.addEventListener("cancel", (ev) => {
     if (!document.getElementById("importClose").hidden) return;
     ev.preventDefault();
+  });
+
+  document.getElementById("importCancel").addEventListener("click", async () => {
+    document.getElementById("importCancel").disabled = true;
+    document.getElementById("importFile").textContent = "Import wird abgebrochen ...";
+    await window.pywebview.api.cancel_import();
   });
 
   const btn = document.getElementById("importBtn");
@@ -332,17 +374,30 @@ function setupImport() {
       const result = await runImportProgress();
       const okCount = result.imported.length;
       const errCount = result.errors.length;
+
+      if (result.cancelled) {
+        dialog.close();
+        await refreshAll();
+        setStatus(
+          okCount
+            ? `Import abgebrochen. ${okCount} Dokument(e) wurden bereits importiert.`
+            : "Import abgebrochen. Es wurde nichts importiert."
+        );
+        return;
+      }
+
+      document.getElementById("importBar").style.width = "100%";
       await refreshAll();
 
       let msg = okCount ? `${okCount} Dokument(e) erfolgreich importiert.` : "";
       if (errCount) {
         document.getElementById("importTitle").textContent = "Import abgeschlossen";
         document.getElementById("importFile").textContent = msg;
-        document.getElementById("importBar").style.width = "100%";
         document.getElementById("importPercent").textContent = "100 %";
         document.getElementById("importRemaining").textContent = "";
         document.getElementById("importErrors").textContent =
           "Fehler bei: " + result.errors.map((e) => `${e.filename} (${e.error})`).join(", ");
+        document.getElementById("importCancel").hidden = true;
         document.getElementById("importClose").hidden = false;
         msg += ` Fehler bei ${errCount} Datei(en).`;
       } else {
@@ -379,6 +434,7 @@ function setupChat() {
 
 window.addEventListener("pywebviewready", () => {
   setupTabs();
+  setupDocLinks();
   setupImport();
   setupChat();
   setupSettings().then(() => checkForUpdate(false));

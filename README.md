@@ -64,6 +64,9 @@ funktioniert.
 - **Dokumente importieren**: Ueber den Button oben rechts einen nativen Datei-Dialog
   oeffnen (Mehrfachauswahl moeglich). Jedes Dokument wird an Claude geschickt, das
   Diagnosen und Therapien strukturiert extrahiert.
+- **Dokumentenablage**: Importierte Originale werden im Ordner `documents` neben der exe
+  abgelegt und nach Datum, Art, Einrichtung und Thema benannt. Ein Klick auf eine Quelle
+  in den Tabellen oeffnet das Dokument. Der Import laesst sich abbrechen.
 - **Diagnosen**: Jede Erkrankung einmal, ueber alle Dokumente zusammengefuehrt, mit
   ICD-Code, Datum, Status und Quellen. Eingriffe werden getrennt ausgewiesen.
 - **Medikation**: Nur die Dauermedikation, je Wirkstoff einmal, mit Dosierung und

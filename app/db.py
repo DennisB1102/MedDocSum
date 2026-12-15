@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS documents (
     upload_date TEXT NOT NULL,
     raw_text TEXT,
     zusammenfassung TEXT,
-    dokumentdatum TEXT
+    dokumentdatum TEXT,
+    originalname TEXT
 );
 
 -- Zwischenspeicher der zusammengefuehrten Listen (eine Zeile je Art).
@@ -74,7 +75,7 @@ def get_conn():
         conn.close()
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def init_db():
@@ -84,17 +85,19 @@ def init_db():
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(documents)")]
         if "dokumentdatum" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN dokumentdatum TEXT")
+        if "originalname" not in columns:
+            conn.execute("ALTER TABLE documents ADD COLUMN originalname TEXT")
         if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
-def add_document(filename, stored_path, filetype, raw_text, zusammenfassung, dokumentdatum=None):
+def add_document(filename, stored_path, filetype, raw_text, zusammenfassung, dokumentdatum=None, originalname=None):
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO documents (filename, stored_path, filetype, upload_date, raw_text, zusammenfassung, dokumentdatum) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO documents (filename, stored_path, filetype, upload_date, raw_text, zusammenfassung, "
+            "dokumentdatum, originalname) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (filename, stored_path, filetype, datetime.now().isoformat(timespec="seconds"), raw_text, zusammenfassung,
-             dokumentdatum),
+             dokumentdatum, originalname),
         )
         return cur.lastrowid
 
@@ -130,8 +133,37 @@ def add_therapies(document_id, therapien):
 
 def list_documents():
     with get_conn() as conn:
-        rows = conn.execute("SELECT id, filename, filetype, upload_date, zusammenfassung FROM documents ORDER BY id DESC").fetchall()
+        rows = conn.execute(
+            "SELECT id, filename, originalname, filetype, upload_date, zusammenfassung FROM documents ORDER BY id DESC"
+        ).fetchall()
         return [dict(r) for r in rows]
+
+
+def list_document_paths():
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT id, stored_path FROM documents ORDER BY id")]
+
+
+def set_stored_path(document_id, stored_path):
+    with get_conn() as conn:
+        conn.execute("UPDATE documents SET stored_path = ? WHERE id = ?", (stored_path, document_id))
+
+
+def find_document(name):
+    """Dokument zu einem Quellennamen: exakt, ohne Gross-/Kleinschreibung oder als eindeutiger Namensteil.
+    Bei gleichem Namen gewinnt der neueste Import."""
+    name = (name or "").strip().lower()
+    if not name:
+        return None
+    with get_conn() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT id, filename, stored_path FROM documents ORDER BY id DESC")]
+    for matches in (
+        [r for r in rows if r["filename"].lower() == name],
+        [r for r in rows if name in r["filename"].lower() or r["filename"].lower() in name],
+    ):
+        if matches and len({m["filename"].lower() for m in matches}) == 1:
+            return matches[0]
+    return None
 
 
 _CONSOLIDATION_TABLES = {

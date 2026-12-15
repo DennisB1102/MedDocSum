@@ -80,6 +80,24 @@ EXTRACTION_TOOL = {
                 "type": "string",
                 "description": "Datum des Dokuments im Format JJJJ-MM-TT, falls erkennbar, sonst leer.",
             },
+            "dokumenttyp": {
+                "type": "string",
+                "description": "Art des Dokuments in einem Wort, z.B. Arztbrief, Entlassbrief, Befund, Laborbefund, "
+                               "Medikationsplan, Rezept, Überweisung; leer, wenn nicht erkennbar.",
+            },
+            "einrichtung": {
+                "type": "string",
+                "description": "Name der ausstellenden Klinik oder Praxis, kurz; leer, wenn nicht erkennbar.",
+            },
+            "thema": {
+                "type": "string",
+                "description": "Hauptthema in 1-3 Wörtern, z.B. Kardiologie, Herzkatheter, Blutbild; leer, wenn unklar.",
+            },
+            "dateiname_ok": {
+                "type": "boolean",
+                "description": "True, wenn der Dateiname bereits aussagekräftig ist (nennt Datum und Art oder Inhalt "
+                               "des Dokuments), False bei Namen wie scan001.pdf oder IMG_0042.jpg.",
+            },
             "zusammenfassung": {
                 "type": "string",
                 "description": "Kurze Zusammenfassung des Dokumentinhalts in 2-3 Saetzen.",
@@ -109,6 +127,7 @@ def analyze_document(content_block, filename):
                             "Extrahiere alle Diagnosen, alle Medikationen sowie alle sonstigen Therapien/Behandlungen/"
                             "weiteren Verfahrensweisen fuer den Patienten und erfasse sie ueber das bereitgestellte "
                             "Werkzeug. Medikamente gehoeren ausschliesslich in 'medikationen', nicht in 'therapien'. "
+                            "Erfasse auch Dokumentdatum, Dokumenttyp, Einrichtung und Thema fuer die Benennung der Datei. "
                             "Wenn ein Feld nicht erkennbar ist, lasse es leer statt zu spekulieren."
                         ),
                     },
