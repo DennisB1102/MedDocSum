@@ -39,6 +39,68 @@ function setupDocLinks() {
   });
 }
 
+// Kaestchen am Zeilenanfang: abgewaehlt = Eintrag ausgegraut. Der Zustand wird gespeichert.
+function toggleCell(art, row) {
+  return `<td class="no-print col-toggle"><input type="checkbox" class="row-toggle" data-art="${art}" data-key="${escapeAttr(row.key)}"
+    ${row.ausgeblendet ? "" : "checked"} aria-label="Eintrag anzeigen" title="Abwählen, um den Eintrag auszugrauen"></td>`;
+}
+
+function rowClass(row) {
+  return row.ausgeblendet ? ' class="greyed"' : "";
+}
+
+function setupRowToggles() {
+  document.addEventListener("change", async (ev) => {
+    const box = ev.target.closest(".row-toggle");
+    if (!box) return;
+    const row = box.closest("tr");
+    row.classList.toggle("greyed", !box.checked);
+    applyFilter();
+    try {
+      const res = await window.pywebview.api.set_hidden(box.dataset.art, box.dataset.key, !box.checked);
+      if (!res.ok) throw new Error(res.error);
+    } catch (err) {
+      box.checked = !box.checked;  // Speichern fehlgeschlagen: alten Zustand wiederherstellen
+      row.classList.toggle("greyed", !box.checked);
+      applyFilter();
+      showToast(`Der Zustand konnte nicht gespeichert werden: ${err.message || err}`);
+    }
+  });
+}
+
+const FILTERED_BODIES = ["documentsBody", "diagnosesBody", "medicationsBody", "therapiesOpenBody", "therapiesDoneBody"];
+
+function rowText(tr) {
+  return [...tr.cells].filter((c) => !c.classList.contains("no-print")).map((c) => c.textContent).join(" ").toLowerCase();
+}
+
+// Zeigt nur Zeilen, die alle Suchwoerter enthalten (und ggf. keine ausgegrauten).
+function applyFilter() {
+  const terms = document.getElementById("filterInput").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const hideGreyed = document.getElementById("hideGreyed").checked;
+  for (const id of FILTERED_BODIES) {
+    for (const tr of document.getElementById(id).rows) {
+      const text = rowText(tr);
+      tr.hidden = !terms.every((t) => text.includes(t)) || (hideGreyed && tr.classList.contains("greyed"));
+    }
+  }
+  updateFilterCount();
+}
+
+function updateFilterCount() {
+  const active = document.querySelector(".tab-content.active");
+  const rows = active ? [...active.querySelectorAll("tbody")].filter((b) => FILTERED_BODIES.includes(b.id)).flatMap((b) => [...b.rows]) : [];
+  const shown = rows.filter((r) => !r.hidden).length;
+  const filtering = rows.length !== shown;
+  const el = document.getElementById("filterCount");
+  el.textContent = !rows.length ? "" : filtering ? (shown ? `${shown} von ${rows.length} Einträgen` : "Keine Treffer") : `${rows.length} Einträge`;
+}
+
+function setupFilter() {
+  document.getElementById("filterInput").addEventListener("input", applyFilter);
+  document.getElementById("hideGreyed").addEventListener("change", applyFilter);
+}
+
 function preparePrint() {
   const active = document.querySelector(".tab-btn.active");
   document.getElementById("printTitle").textContent = active ? active.textContent : "";
@@ -53,6 +115,9 @@ function setupTabs() {
       document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      document.getElementById("toolbar").hidden = btn.dataset.tab === "chat" || btn.dataset.tab === "export";
+      updateFilterCount();
+      if (btn.dataset.tab === "export") loadExport();
     });
   });
 
@@ -66,10 +131,12 @@ async function refreshDocuments() {
   body.innerHTML = docs
     .map(
       (d) => `
-      <tr>
+      <tr${rowClass(d)}>
+        ${toggleCell("dokumente", d)}
         <td>${escapeHtml(d.upload_date)}</td>
         <td${d.originalname && d.originalname !== d.filename ? ` title="Originalname: ${escapeAttr(d.originalname)}"` : ""}>${docLink(d.filename)}</td>
         <td>${escapeHtml(d.filetype)}</td>
+        <td class="no-print"><input class="cat-input" type="text" list="categoryList" data-id="${d.id}" value="${escapeAttr(d.kategorie || "")}" placeholder="–" /></td>
         <td>${escapeHtml(d.zusammenfassung)}</td>
         <td class="no-print"><button class="link-btn" data-id="${d.id}">Loeschen</button></td>
       </tr>`
@@ -79,9 +146,20 @@ async function refreshDocuments() {
   body.querySelectorAll(".link-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await window.pywebview.api.delete_document(parseInt(btn.dataset.id, 10));
+      exportLoaded = false;
       await refreshAll();
     });
   });
+  const known = [...new Set(docs.map((d) => d.kategorie).filter(Boolean))].sort();
+  document.getElementById("categoryList").innerHTML = known.map((k) => `<option value="${escapeAttr(k)}"></option>`).join("");
+  body.querySelectorAll(".cat-input").forEach((input) => {
+    input.addEventListener("change", async () => {
+      await window.pywebview.api.set_document_category(parseInt(input.dataset.id, 10), input.value);
+      exportLoaded = false;
+      await refreshDocuments();
+    });
+  });
+  applyFilter();
 }
 
 async function refreshDiagnoses() {
@@ -96,7 +174,8 @@ async function refreshDiagnoses() {
   body.innerHTML = res.diagnosen
     .map(
       (r) => `
-      <tr>
+      <tr${rowClass(r)}>
+        ${toggleCell("diagnosen", r)}
         <td>${escapeHtml(r.diagnose)}</td>
         <td>${escapeHtml(r.icd_code)}</td>
         <td>${escapeHtml(r.datum)}</td>
@@ -113,6 +192,7 @@ async function refreshDiagnoses() {
     .map((r) => `<tr><td>${escapeHtml(r.diagnose)}</td><td>${escapeHtml(r.grund)}</td></tr>`)
     .join("");
   excluded.hidden = res.nicht_uebernommen.length === 0;
+  applyFilter();
 }
 
 async function refreshMedications() {
@@ -127,7 +207,8 @@ async function refreshMedications() {
   body.innerHTML = res.dauermedikation
     .map(
       (r) => `
-      <tr>
+      <tr${rowClass(r)}>
+        ${toggleCell("medikation", r)}
         <td>${escapeHtml(r.wirkstoff)}</td>
         <td>${escapeHtml(r.medikament)}</td>
         <td>${escapeHtml(r.dosierung)}</td>
@@ -145,6 +226,7 @@ async function refreshMedications() {
     .map((r) => `<tr><td>${escapeHtml(r.medikament)}</td><td>${escapeHtml(r.grund)}</td></tr>`)
     .join("");
   excluded.hidden = res.nicht_uebernommen.length === 0;
+  applyFilter();
 }
 
 async function refreshTherapies() {
@@ -161,7 +243,8 @@ async function refreshTherapies() {
   openBody.innerHTML = res.offen
     .map(
       (r) => `
-      <tr>
+      <tr${rowClass(r)}>
+        ${toggleCell("therapien", r)}
         <td>${escapeHtml(r.massnahme)}</td>
         <td>${escapeHtml(r.art)}</td>
         <td>${escapeHtml(r.datum)}</td>
@@ -175,7 +258,8 @@ async function refreshTherapies() {
   doneBody.innerHTML = res.durchgefuehrt
     .map(
       (r) => `
-      <tr>
+      <tr${rowClass(r)}>
+        ${toggleCell("therapien", r)}
         <td>${escapeHtml(r.datum)}</td>
         <td>${escapeHtml(r.massnahme)}</td>
         <td>${escapeHtml(r.art)}</td>
@@ -191,6 +275,7 @@ async function refreshTherapies() {
     .map((r) => `<tr><td>${escapeHtml(r.massnahme)}</td><td>${escapeHtml(r.grund)}</td></tr>`)
     .join("");
   excluded.hidden = res.nicht_uebernommen.length === 0;
+  applyFilter();
 }
 
 async function refreshChat() {
@@ -209,6 +294,7 @@ async function refreshChat() {
 }
 
 async function refreshAll() {
+  exportLoaded = false;
   await Promise.all([refreshDocuments(), refreshDiagnoses(), refreshMedications(), refreshTherapies(), refreshChat()]);
 }
 
@@ -432,9 +518,77 @@ function setupChat() {
   });
 }
 
+let exportLoaded = false;
+let exportPath = "";
+
+async function loadExport() {
+  if (exportLoaded) return;
+  setStatusOn("exportStatus", "Kategorien werden ermittelt ...");
+  const box = document.getElementById("exportCategories");
+  const options = await window.pywebview.api.get_export_options();
+  const checked = new Set([...box.querySelectorAll("input:checked")].map((i) => i.value));
+  const first = box.children.length === 0;
+  box.innerHTML = options.kategorien
+    .map((k) => {
+      const on = first ? k.name !== "Duplikate" : checked.has(k.name);
+      return `<label class="check"><input type="checkbox" value="${escapeAttr(k.name)}"${on ? " checked" : ""} /> ${escapeHtml(k.name)} (${k.anzahl})</label>`;
+    })
+    .join("");
+  const name = document.getElementById("exportName");
+  const born = document.getElementById("exportBorn");
+  if (!name.value) name.value = options.patient_name || "";
+  if (!born.value) born.value = options.geburtsdatum || "";
+  setStatusOn("exportStatus", options.error || "", Boolean(options.error));
+  const hadCategories = !exportLoaded;
+  exportLoaded = !options.error;
+  if (hadCategories && exportLoaded) refreshDocuments();
+}
+
+function setupExport() {
+  const setAll = (on) => document.querySelectorAll("#exportCategories input").forEach((i) => (i.checked = on));
+  document.getElementById("exportAll").addEventListener("click", () => setAll(true));
+  document.getElementById("exportNone").addEventListener("click", () => setAll(false));
+  document.getElementById("exportOpen").addEventListener("click", () => window.pywebview.api.open_export(exportPath));
+
+  document.getElementById("exportBtn").addEventListener("click", async () => {
+    const button = document.getElementById("exportBtn");
+    const layout = document.querySelector('input[name="exportLayout"]:checked').value;
+    const opts = {
+      layout,
+      kategorien: [...document.querySelectorAll("#exportCategories input:checked")].map((i) => i.value),
+      medikation: document.getElementById("exportMed").checked,
+      diagnosen: document.getElementById("exportDiag").checked,
+      therapien: document.getElementById("exportTher").checked,
+      ausgeblendete: document.getElementById("exportHidden").checked,
+      patient_name: document.getElementById("exportName").value,
+      geburtsdatum: document.getElementById("exportBorn").value,
+    };
+    button.disabled = true;
+    document.getElementById("exportOpen").hidden = true;
+    setStatusOn("exportStatus", layout === "bericht" ? "Bericht wird formuliert und erstellt ..." : "PDF wird erstellt ...");
+    try {
+      const res = await window.pywebview.api.export_summary(opts);
+      if (!res.ok) setStatusOn("exportStatus", res.error, true);
+      else if (res.cancelled) setStatusOn("exportStatus", "");
+      else {
+        exportPath = res.path;
+        setStatusOn("exportStatus", `Gespeichert: ${res.path}`);
+        document.getElementById("exportOpen").hidden = false;
+      }
+    } catch (err) {
+      setStatusOn("exportStatus", `Fehler beim Export: ${err}`, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 window.addEventListener("pywebviewready", () => {
   setupTabs();
+  setupExport();
   setupDocLinks();
+  setupRowToggles();
+  setupFilter();
   setupImport();
   setupChat();
   setupSettings().then(() => checkForUpdate(false));

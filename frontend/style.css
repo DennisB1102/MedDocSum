@@ -216,6 +216,18 @@ tr:last-child td { border-bottom: none; }
 }
 .whats-new .notes:empty { display: none; }
 
+.toolbar { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
+.toolbar input[type="search"] {
+  flex: 0 1 380px; padding: 8px 12px; font-size: 14px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text);
+}
+.toolbar input[type="search"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.check { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.filter-count { margin-left: auto; font-size: 13px; color: var(--muted); }
+.col-toggle { width: 36px; padding-right: 0; }
+.row-toggle { cursor: pointer; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+tr.greyed td:not(.col-toggle) { opacity: 0.4; }
+
 .import-dialog h3 { margin-bottom: 14px; }
 .import-file { font-size: 14px; margin-bottom: 10px; min-height: 20px; overflow-wrap: anywhere; }
 .progress { height: 10px; background: var(--border); border-radius: 5px; overflow: hidden; }
@@ -252,6 +264,7 @@ tr:last-child td { border-bottom: none; }
   .print-header div { font-size: 11px; color: #555; }
 
   .doc-link { color: inherit; text-decoration: none; }
+  tr.greyed { display: none !important; }
   table { border-radius: 0; font-size: 11px; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
@@ -263,3 +276,15 @@ tr:last-child td { border-bottom: none; }
   .chat-msg .role { color: #000; font-weight: 600; }
   .chat-msg .bubble, .chat-msg.user .bubble, .chat-msg.assistant .bubble { background: none; color: #000; border: 1px solid #999; }
 }
+
+/* Export */
+.export-form { display: grid; gap: 12px; max-width: 720px; }
+.export-form fieldset { border: 1px solid var(--border, #d6dbe1); border-radius: 6px; padding: 8px 14px 12px; margin: 0; display: grid; gap: 6px; }
+.export-form legend { font-size: 13px; font-weight: 600; padding: 0 6px; }
+.export-form label:not(.check) { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.export-form input[type="text"] { padding: 5px 8px; border: 1px solid var(--border, #d6dbe1); border-radius: 4px; font: inherit; }
+.export-categories { display: grid; gap: 4px; }
+.export-all { font-size: 12px; }
+.export-actions { display: flex; gap: 10px; align-items: center; }
+.cat-input { width: 100%; min-width: 130px; padding: 3px 6px; border: 1px solid var(--border, #d6dbe1); border-radius: 4px; font: inherit; font-size: 12px; background: transparent; }
+.export-all .link-btn { color: #2563eb; }

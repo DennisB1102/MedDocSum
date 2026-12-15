@@ -1,6 +1,8 @@
+import re
 import sys
 import threading
 import traceback
+from datetime import date
 from pathlib import Path
 
 import webview
@@ -12,11 +14,16 @@ import claude_client
 import consolidation
 import config
 import documents
+import export_pdf
 import importer
+import summary
 import updater
 from config import FRONTEND_DIR
 from document_parser import prepare_document
 from version import VERSION
+
+
+HIDEABLE = ("dokumente", "diagnosen", "medikation", "therapien")
 
 
 class Api:
@@ -100,6 +107,8 @@ class Api:
             zusammenfassung=result.get("zusammenfassung", ""),
             dokumentdatum=result.get("dokumentdatum", ""),
             originalname=path.name,
+            einrichtung=result.get("einrichtung", ""),
+            dokumenttyp=result.get("dokumenttyp", ""),
         )
         db.add_diagnoses(document_id, result.get("diagnosen", []))
         db.add_medications(document_id, result.get("medikationen", []))
@@ -107,17 +116,121 @@ class Api:
 
         return {"id": document_id, "filename": stored_path.name}
 
+    @staticmethod
+    def _mark_hidden(art, rows):
+        hidden = db.hidden_keys(art)
+        for row in rows:
+            row["ausgeblendet"] = row["key"] in hidden
+        return rows
+
+    def set_hidden(self, art, key, hidden):
+        """Grau einen Eintrag aus (oder wieder ein); der Zustand bleibt gespeichert."""
+        if art not in HIDEABLE:
+            return {"ok": False, "error": "Unbekannter Reiter."}
+        db.set_hidden(art, key, bool(hidden))
+        return {"ok": True}
+
     def get_documents(self):
-        return db.list_documents()
+        docs = db.list_documents()
+        categories = {d["id"]: d["kategorie"] for d in (consolidation.cached_documents() or [])}
+        for d in docs:
+            d["key"] = str(d["id"])
+            d["kategorie"] = categories.get(d["id"], "")
+        return self._mark_hidden("dokumente", docs)
+
+    def set_document_category(self, document_id, kategorie):
+        """Eigene Kategorie fuer ein Dokument; ein leerer Name oder die automatische Kategorie stellt den Normalzustand her."""
+        kategorie = (kategorie or "").strip()
+        automatic = {d["id"]: d["kategorie_automatisch"] for d in (consolidation.cached_documents() or [])}
+        if kategorie == automatic.get(document_id):
+            kategorie = ""
+        db.set_manual_category(document_id, kategorie)
+        return {"ok": True}
+
+    def get_export_options(self):
+        """Kategorien (mit Anzahl) und gespeicherte Patientenangaben fuer den Export-Reiter."""
+        result = consolidation.current_documents()
+        return {
+            "kategorien": result["kategorien"],
+            "error": result.get("error"),
+            "patient_name": db.get_setting("patient_name"),
+            "geburtsdatum": db.get_setting("geburtsdatum"),
+        }
+
+    def export_summary(self, opts):
+        """Erstellt die Zusammenfassung als PDF; Ziel waehlt der Benutzer im Speichern-Dialog."""
+        opts = dict(opts or {})
+        name = (opts.get("patient_name") or "").strip()
+        born = (opts.get("geburtsdatum") or "").strip()
+        if born and not re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", born):
+            return {"ok": False, "error": "Das Geburtsdatum bitte als TT.MM.JJJJ eingeben."}
+        db.set_setting("patient_name", name)
+        db.set_setting("geburtsdatum", born)
+
+        docs = consolidation.current_documents()
+        diagnoses = consolidation.current_diagnoses() if opts.get("diagnosen") else {}
+        medication = consolidation.current_medication() if opts.get("medikation") else {}
+        therapies = consolidation.current_therapies() if opts.get("therapien") else {}
+        hidden_docs = db.hidden_keys("dokumente")
+        for d in docs["dokumente"]:
+            d["ausgeblendet"] = d["key"] in hidden_docs
+        if diagnoses:
+            self._mark_hidden("diagnosen", diagnoses["diagnosen"])
+        if medication:
+            self._mark_hidden("medikation", medication["dauermedikation"])
+        if therapies:
+            self._mark_hidden("therapien", therapies["offen"] + therapies["durchgefuehrt"])
+        for result in (diagnoses, medication, therapies):
+            if result.get("error"):
+                return {"ok": False, "error": result["error"]}
+
+        selection = summary.select(opts, docs, diagnoses, medication, therapies)
+        if not any(selection.values()):
+            return {"ok": False, "error": "Mit dieser Auswahl gibt es nichts zu exportieren."}
+
+        report = None
+        if opts.get("layout") == "bericht":
+            try:
+                report = claude_client.write_report(summary.report_payload(selection, opts))
+            except Exception as exc:
+                return {"ok": False, "error": f"Der Bericht konnte nicht formuliert werden: {exc}"}
+
+        def link_for(row):
+            path = documents.resolve(documents.DOCUMENTS_DIR / row["dateiname"])
+            return path.as_uri() if path else None
+
+        model = summary.compose(selection, opts, date.today(), report, link_for)
+        default_name = f"{'Bericht' if opts.get('layout') == 'bericht' else 'Zusammenfassung'}_{date.today().isoformat()}.pdf"
+        target = webview.windows[0].create_file_dialog(webview.SAVE_DIALOG, save_filename=default_name, file_types=("PDF (*.pdf)",))
+        if not target:
+            return {"ok": True, "cancelled": True}
+        target = Path(target if isinstance(target, str) else target[0])
+        if target.suffix.lower() != ".pdf":
+            target = target.with_suffix(".pdf")
+        try:
+            export_pdf.render(model, target)
+        except OSError as exc:
+            return {"ok": False, "error": f"Die Datei konnte nicht gespeichert werden: {exc}"}
+        return {"ok": True, "path": str(target)}
+
+    def open_export(self, path):
+        documents.open_file(path)
+        return {"ok": True}
 
     def get_diagnoses(self):
-        return consolidation.current_diagnoses()
+        result = consolidation.current_diagnoses()
+        self._mark_hidden("diagnosen", result["diagnosen"])
+        return result
 
     def get_medications(self):
-        return consolidation.current_medication()
+        result = consolidation.current_medication()
+        self._mark_hidden("medikation", result["dauermedikation"])
+        return result
 
     def get_therapies(self):
-        return consolidation.current_therapies()
+        result = consolidation.current_therapies()
+        self._mark_hidden("therapien", result["offen"] + result["durchgefuehrt"])
+        return result
 
     def delete_document(self, document_id):
         db.delete_document(document_id)

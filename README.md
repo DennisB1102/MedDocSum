@@ -67,6 +67,14 @@ funktioniert.
 - **Dokumentenablage**: Importierte Originale werden im Ordner `documents` neben der exe
   abgelegt und nach Datum, Art, Einrichtung und Thema benannt. Ein Klick auf eine Quelle
   in den Tabellen oeffnet das Dokument. Der Import laesst sich abbrechen.
+- **Ausblenden und Filtern**: Einzelne Zeilen lassen sich per Kaestchen ausgrauen (der Zustand
+  bleibt gespeichert); ein Suchfeld filtert alle Tabellen. Ausgegraute und gefilterte Zeilen
+  werden nicht gedruckt.
+- **Export**: Reiter zum Erstellen einer PDF-Zusammenfassung (`app/summary.py`,
+  `app/export_pdf.py`, Bibliothek reportlab). Layout "Uebersicht" (Tabellen je Kategorie, Links
+  zu den Originalen) oder "Bericht" (aufgebaut wie ein Entlassbericht, Texte von Claude). Auswahl
+  von Kategorien, Medikation, Diagnosen, Therapien und ausgeblendeten Inhalten. Die Kategorie
+  je Dokument wird automatisch bestimmt (inklusive Erkennung von Zweitkopien) und ist aenderbar.
 - **Diagnosen**: Jede Erkrankung einmal, ueber alle Dokumente zusammengefuehrt, mit
   ICD-Code, Datum, Status und Quellen. Eingriffe werden getrennt ausgewiesen.
 - **Medikation**: Nur die Dauermedikation, je Wirkstoff einmal, mit Dosierung und

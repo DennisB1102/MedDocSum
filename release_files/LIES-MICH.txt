@@ -27,6 +27,16 @@ Benutzung
   abgelegt und dabei sinnvoll benannt (Datum_Art_Einrichtung_Thema). Ein Klick
   auf eine Quelle in den Tabellen oeffnet das Dokument. Den Ordner bitte nicht
   loeschen; beim Verschieben der exe den Ordner "documents" mitnehmen.
+- Einzelne Eintraege lassen sich ueber das Kaestchen am Zeilenanfang ausgrauen
+  (und wieder einblenden). Das Suchfeld ueber den Tabellen filtert alle Reiter;
+  "Ausgegraute verbergen" blendet ausgegraute Zeilen aus. Ausgegraute und
+  weggefilterte Zeilen werden nicht mitgedruckt.
+- Reiter "Export": erstellt eine Zusammenfassung als PDF, entweder als Uebersicht
+  (Tabellen je Kategorie mit Datum, Kurzfassung und Link "Original oeffnen") oder
+  als Bericht, aufgebaut wie ein Entlassbericht. Gewaehlt werden koennen die
+  Kategorien, ob Medikation, Diagnosen und Therapien enthalten sein sollen und ob
+  ausgegraute Inhalte mitexportiert werden. Die Kategorie eines Dokuments wird
+  automatisch bestimmt und laesst sich im Reiter "Dokumente" aendern.
 - Reiter "KI-Anfrage": Fragen zu den eingelesenen Unterlagen stellen.
 
 Hinweise

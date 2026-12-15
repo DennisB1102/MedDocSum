@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS documents (
     raw_text TEXT,
     zusammenfassung TEXT,
     dokumentdatum TEXT,
-    originalname TEXT
+    originalname TEXT,
+    einrichtung TEXT,
+    dokumenttyp TEXT
 );
 
 -- Zwischenspeicher der zusammengefuehrten Listen (eine Zeile je Art).
@@ -54,6 +56,25 @@ CREATE TABLE IF NOT EXISTS therapies (
     anmerkung TEXT
 );
 
+-- Vom Nutzer ausgegraute Eintraege (art = Reiter, schluessel = kleinste Quell-ID bzw. Dokument-ID).
+CREATE TABLE IF NOT EXISTS ausgeblendet (
+    art TEXT NOT NULL,
+    schluessel TEXT NOT NULL,
+    PRIMARY KEY (art, schluessel)
+);
+
+-- Von Hand geaenderte Kategorie eines Dokuments; sie hat Vorrang vor der automatischen Einordnung.
+CREATE TABLE IF NOT EXISTS dokument_kategorie (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    kategorie TEXT NOT NULL
+);
+
+-- Einfache Einstellungen (z.B. Patientenname fuer den Export).
+CREATE TABLE IF NOT EXISTS einstellungen (
+    schluessel TEXT PRIMARY KEY,
+    wert TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     role TEXT NOT NULL,
@@ -75,7 +96,7 @@ def get_conn():
         conn.close()
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def init_db():
@@ -85,19 +106,21 @@ def init_db():
         columns = [r["name"] for r in conn.execute("PRAGMA table_info(documents)")]
         if "dokumentdatum" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN dokumentdatum TEXT")
-        if "originalname" not in columns:
-            conn.execute("ALTER TABLE documents ADD COLUMN originalname TEXT")
+        for column in ("originalname", "einrichtung", "dokumenttyp"):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE documents ADD COLUMN {column} TEXT")
         if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
-def add_document(filename, stored_path, filetype, raw_text, zusammenfassung, dokumentdatum=None, originalname=None):
+def add_document(filename, stored_path, filetype, raw_text, zusammenfassung, dokumentdatum=None, originalname=None,
+                 einrichtung=None, dokumenttyp=None):
     with get_conn() as conn:
         cur = conn.execute(
             "INSERT INTO documents (filename, stored_path, filetype, upload_date, raw_text, zusammenfassung, "
-            "dokumentdatum, originalname) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "dokumentdatum, originalname, einrichtung, dokumenttyp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (filename, stored_path, filetype, datetime.now().isoformat(timespec="seconds"), raw_text, zusammenfassung,
-             dokumentdatum, originalname),
+             dokumentdatum, originalname, einrichtung, dokumenttyp),
         )
         return cur.lastrowid
 
@@ -139,6 +162,45 @@ def list_documents():
         return [dict(r) for r in rows]
 
 
+def manual_categories():
+    with get_conn() as conn:
+        return {r["document_id"]: r["kategorie"] for r in conn.execute("SELECT document_id, kategorie FROM dokument_kategorie")}
+
+
+def set_manual_category(document_id, kategorie):
+    """Leerer Name stellt die automatische Kategorie wieder her."""
+    kategorie = (kategorie or "").strip()
+    with get_conn() as conn:
+        if kategorie:
+            conn.execute("INSERT OR REPLACE INTO dokument_kategorie (document_id, kategorie) VALUES (?, ?)", (document_id, kategorie))
+        else:
+            conn.execute("DELETE FROM dokument_kategorie WHERE document_id = ?", (document_id,))
+
+
+def get_setting(key, default=""):
+    with get_conn() as conn:
+        row = conn.execute("SELECT wert FROM einstellungen WHERE schluessel = ?", (key,)).fetchone()
+        return row["wert"] if row else default
+
+
+def set_setting(key, value):
+    with get_conn() as conn:
+        conn.execute("INSERT OR REPLACE INTO einstellungen (schluessel, wert) VALUES (?, ?)", (key, str(value)))
+
+
+def hidden_keys(art):
+    with get_conn() as conn:
+        return {r["schluessel"] for r in conn.execute("SELECT schluessel FROM ausgeblendet WHERE art = ?", (art,))}
+
+
+def set_hidden(art, key, hidden):
+    with get_conn() as conn:
+        if hidden:
+            conn.execute("INSERT OR IGNORE INTO ausgeblendet (art, schluessel) VALUES (?, ?)", (art, str(key)))
+        else:
+            conn.execute("DELETE FROM ausgeblendet WHERE art = ? AND schluessel = ?", (art, str(key)))
+
+
 def list_document_paths():
     with get_conn() as conn:
         return [dict(r) for r in conn.execute("SELECT id, stored_path FROM documents ORDER BY id")]
@@ -173,8 +235,26 @@ _CONSOLIDATION_TABLES = {
 }
 
 
+def _document_source():
+    """Fuer die Einordnung der Dokumente: jedes Dokument ist ein Eintrag (ID = Dokument-ID)."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, filename, dokumentdatum, dokumenttyp, einrichtung, zusammenfassung, raw_text "
+            "FROM documents ORDER BY id"
+        ).fetchall()
+    return [{
+        "dokument": r["filename"],
+        "dokumentdatum": r["dokumentdatum"] or "",
+        "zusammenfassung": r["zusammenfassung"] or "",
+        "dokumentanfang": (r["raw_text"] or "")[:600],
+        "eintraege": [{"id": r["id"], "dokumenttyp": r["dokumenttyp"] or "", "einrichtung": r["einrichtung"] or ""}],
+    } for r in rows]
+
+
 def consolidation_source(art):
     """Alle erfassten Eintraege je Dokument - Grundlage fuer die Zusammenfuehrung."""
+    if art == "dokumente":
+        return _document_source()
     table, columns = _CONSOLIDATION_TABLES[art]
     with get_conn() as conn:
         docs = conn.execute(

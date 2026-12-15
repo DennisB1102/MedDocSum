@@ -41,6 +41,7 @@
     <button class="tab-btn" data-tab="medikation">Medikation</button>
     <button class="tab-btn" data-tab="therapien">Therapie / Verfahrensweise</button>
     <button class="tab-btn" data-tab="chat">KI-Anfrage</button>
+    <button class="tab-btn" data-tab="export">Export</button>
     <button type="button" id="printBtn" class="secondary print-btn">Drucken</button>
   </nav>
 
@@ -50,11 +51,18 @@
       <div id="printMeta"></div>
     </div>
 
+    <div id="toolbar" class="toolbar no-print">
+      <input id="filterInput" type="search" placeholder="Filtern, z.B. Metoprolol, Entlassbrief, 2022 ..." autocomplete="off" />
+      <label class="check"><input type="checkbox" id="hideGreyed" /> Ausgegraute verbergen</label>
+      <span id="filterCount" class="filter-count"></span>
+    </div>
+
     <section id="tab-dokumente" class="tab-content active">
       <div id="importStatus" class="status"></div>
+      <datalist id="categoryList"></datalist>
       <table>
         <thead>
-          <tr><th>Datum</th><th>Dateiname</th><th>Typ</th><th>Zusammenfassung</th><th class="no-print"></th></tr>
+          <tr><th class="no-print col-toggle"></th><th>Datum</th><th>Dateiname</th><th>Typ</th><th class="no-print">Kategorie</th><th>Zusammenfassung</th><th class="no-print"></th></tr>
         </thead>
         <tbody id="documentsBody"></tbody>
       </table>
@@ -65,7 +73,7 @@
       <div id="diagStatus" class="status"></div>
       <table>
         <thead>
-          <tr><th>Diagnose</th><th>ICD-Code</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quellen</th></tr>
+          <tr><th class="no-print col-toggle"></th><th>Diagnose</th><th>ICD-Code</th><th>Datum</th><th>Status</th><th>Anmerkung</th><th>Quellen</th></tr>
         </thead>
         <tbody id="diagnosesBody"></tbody>
       </table>
@@ -83,7 +91,7 @@
       <div id="medStatus" class="status"></div>
       <table>
         <thead>
-          <tr><th>Wirkstoff</th><th>Präparat</th><th>Dosierung</th><th>Einnahme</th><th>Anmerkung</th><th>Stand</th><th>Quelle</th></tr>
+          <tr><th class="no-print col-toggle"></th><th>Wirkstoff</th><th>Präparat</th><th>Dosierung</th><th>Einnahme</th><th>Anmerkung</th><th>Stand</th><th>Quelle</th></tr>
         </thead>
         <tbody id="medicationsBody"></tbody>
       </table>
@@ -102,14 +110,14 @@
       <h3 class="group-title">Aktuell und offen</h3>
       <table>
         <thead>
-          <tr><th>Maßnahme</th><th>Art</th><th>Termin</th><th>Status</th><th>Anmerkung</th><th>Stand</th><th>Quellen</th></tr>
+          <tr><th class="no-print col-toggle"></th><th>Maßnahme</th><th>Art</th><th>Termin</th><th>Status</th><th>Anmerkung</th><th>Stand</th><th>Quellen</th></tr>
         </thead>
         <tbody id="therapiesOpenBody"></tbody>
       </table>
       <h3 class="group-title">Durchgeführt</h3>
       <table>
         <thead>
-          <tr><th>Datum</th><th>Maßnahme</th><th>Art</th><th>Anmerkung</th><th>Quellen</th></tr>
+          <tr><th class="no-print col-toggle"></th><th>Datum</th><th>Maßnahme</th><th>Art</th><th>Anmerkung</th><th>Quellen</th></tr>
         </thead>
         <tbody id="therapiesDoneBody"></tbody>
       </table>
@@ -120,6 +128,42 @@
           <tbody id="therExcludedBody"></tbody>
         </table>
       </details>
+    </section>
+
+    <section id="tab-export" class="tab-content no-print">
+      <p class="list-hint">Erstellt eine Zusammenfassung der Unterlagen als PDF. Die Einträge „Original öffnen“ verweisen auf die Dateien im Ordner „documents“.</p>
+      <div id="exportStatus" class="status"></div>
+      <div class="export-form">
+        <fieldset>
+          <legend>Aufbau</legend>
+          <label class="check"><input type="radio" name="exportLayout" value="uebersicht" checked /> Übersicht: Tabellen je Kategorie mit Datum, Kurzfassung und Link zum Original</label>
+          <label class="check"><input type="radio" name="exportLayout" value="bericht" /> Bericht: aufgebaut wie ein Entlassbericht (Diagnosen, Zusammenfassung, Verlauf, Maßnahmen, Medikation, Empfehlungen). Die Texte formuliert Claude aus den Unterlagen.</label>
+        </fieldset>
+        <fieldset>
+          <legend>Patient</legend>
+          <label>Name <input id="exportName" type="text" autocomplete="off" /></label>
+          <label>Geburtsdatum <input id="exportBorn" type="text" placeholder="TT.MM.JJJJ" autocomplete="off" /></label>
+        </fieldset>
+        <fieldset>
+          <legend>Inhalt</legend>
+          <label class="check"><input type="checkbox" id="exportMed" checked /> Aktuelle Medikation</label>
+          <label class="check"><input type="checkbox" id="exportDiag" checked /> Diagnosen</label>
+          <label class="check"><input type="checkbox" id="exportTher" checked /> Therapien und Empfehlungen</label>
+        </fieldset>
+        <fieldset>
+          <legend>Kategorien der Dokumente</legend>
+          <div id="exportCategories" class="export-categories"></div>
+          <div class="export-all"><button type="button" class="link-btn" id="exportAll">Alle</button> <button type="button" class="link-btn" id="exportNone">Keine</button></div>
+        </fieldset>
+        <fieldset>
+          <legend>Ausgeblendete Inhalte</legend>
+          <label class="check"><input type="checkbox" id="exportHidden" /> Ausgegraute Einträge mit exportieren</label>
+        </fieldset>
+        <div class="export-actions">
+          <button type="button" id="exportBtn" class="primary">PDF erstellen</button>
+          <button type="button" id="exportOpen" class="secondary" hidden>Datei öffnen</button>
+        </div>
+      </div>
     </section>
 
     <section id="tab-chat" class="tab-content">

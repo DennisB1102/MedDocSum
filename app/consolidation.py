@@ -8,7 +8,7 @@ import claude_client
 import db
 
 # Erhoehen, wenn sich die Anfrage an Claude aendert, damit neu berechnet wird.
-RULES_VERSION = {"medikation": 4, "diagnosen": 2, "therapien": 1}
+RULES_VERSION = {"medikation": 4, "diagnosen": 2, "therapien": 1, "dokumente": 1}
 
 _locks = {art: threading.Lock() for art in RULES_VERSION}
 
@@ -23,6 +23,12 @@ _NICHT_ZUGEORDNET = "Bitte prüfen: nicht automatisch zugeordnet"
 
 def _items(source):
     return {item["id"]: (item, doc) for doc in source for item in doc["eintraege"]}
+
+
+def _key(ids):
+    """Stabiler Schluessel eines zusammengefuehrten Eintrags: die kleinste Quell-ID.
+    Aendert sich der Wortlaut oder kommen Quellen hinzu, bleibt der Schluessel gleich."""
+    return str(min(ids))
 
 
 def _covered_ids(entries):
@@ -58,6 +64,7 @@ def apply_medication_rules(entries, today, source=()):
             continue
 
         entry = dict(entry)
+        entry["key"] = _key(entry["ids"]) if entry.get("ids") else ""
         end = (entry.get("befristet_bis") or "").strip()
         if end:
             entry["anmerkung"] = " ".join(filter(None, [entry.get("anmerkung"), f"(befristet bis {end})"]))
@@ -94,6 +101,7 @@ def apply_diagnosis_rules(entries, source):
             result["nicht_uebernommen"].append({"diagnose": entry.get("diagnose"), "grund": reason})
             continue
         result["diagnosen"].append({
+            "key": _key(ids),
             "diagnose": entry.get("diagnose"),
             "icd_code": _icd_from_sources(entry.get("icd_code"), [item for item, _ in refs]),
             "datum": entry.get("datum"),
@@ -109,6 +117,7 @@ def apply_diagnosis_rules(entries, source):
     for item_id, (item, doc) in items.items():
         if item_id not in covered:
             result["diagnosen"].append({
+                "key": str(item_id),
                 "diagnose": item["diagnose"], "icd_code": item.get("icd_code"), "datum": item.get("datum"),
                 "status": "", "anmerkung": _NICHT_ZUGEORDNET, "quellen": [doc["dokument"]],
             })
@@ -157,6 +166,7 @@ def apply_therapy_rules(entries, source, today):
             continue
 
         row = {
+            "key": _key(ids),
             "massnahme": entry.get("massnahme"),
             "art": _ART.get(entry.get("art"), ""),
             "datum": _german_date(entry.get("datum")),
@@ -184,10 +194,71 @@ def apply_therapy_rules(entries, source, today):
         status = (item.get("status") or "").lower()
         key = "durchgefuehrt" if ("durchgef" in status or "abgeschlossen" in status) else "offen"
         result[key].append({
+            "key": str(item_id),
             "massnahme": item["massnahme"], "art": item.get("art"), "datum": item.get("datum"),
             "status": item.get("status"), "anmerkung": _NICHT_ZUGEORDNET, "stand": "",
             "quellen": [doc["dokument"]],
         })
+    return result
+
+
+SONSTIGE = "Sonstige Befunde"
+DUPLIKATE = "Duplikate"
+
+
+def _iso_date(value):
+    value = (value or "").strip()
+    return value if len(value) == 10 and value[4] == "-" and value[7] == "-" and value.replace("-", "").isdigit() else ""
+
+
+def _short(text, limit=160):
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def apply_document_rules(entries, source, manual):
+    """Kategorie, Datum und Kurzfassung je Dokument. Von Hand gesetzte Kategorien haben Vorrang;
+    Dokumente ohne gueltige Antwort der KI landen in 'Sonstige Befunde', keines geht verloren."""
+    if isinstance(entries, dict):
+        order, answers_list = entries.get("kategorien", []), entries.get("dokumente", [])
+    else:
+        order, answers_list = [], entries or []
+    items = _items(source)
+    answers = {}
+    for entry in answers_list:
+        if entry.get("id") in items and entry["id"] not in answers:
+            answers[entry["id"]] = entry
+
+    rows = []
+    for doc_id, (item, doc) in items.items():
+        a = answers.get(doc_id, {})
+        original = a.get("duplikat_von") or 0
+        is_dup = bool(original) and original in items and original != doc_id and not answers.get(original, {}).get("duplikat_von")
+        auto = DUPLIKATE if is_dup else ((a.get("kategorie") or "").strip() or SONSTIGE)
+        iso = _iso_date(a.get("datum")) or _iso_date(doc["dokumentdatum"])
+        rows.append({
+            "id": doc_id, "key": str(doc_id), "dateiname": doc["dokument"],
+            "datum": ".".join(reversed(iso.split("-"))) if iso else "", "datum_iso": iso,
+            "kurzfassung": (a.get("kurzfassung") or "").strip() or _short(doc["zusammenfassung"]),
+            "einrichtung": (a.get("einrichtung") or "").strip() or item.get("einrichtung", ""),
+            "kategorie": manual.get(doc_id) or auto, "kategorie_automatisch": auto, "manuell": doc_id in manual,
+            "duplikat_von": items[original][1]["dokument"] if is_dup else "",
+        })
+
+    used = {r["kategorie"] for r in rows}
+    ordered = [k for k in order if k in used and k not in (SONSTIGE, DUPLIKATE)]
+    ordered += sorted(k for k in used if k not in ordered and k not in (SONSTIGE, DUPLIKATE))
+    ordered += [k for k in (SONSTIGE, DUPLIKATE) if k in used]
+    position = {k: i for i, k in enumerate(ordered)}
+    rows.sort(key=lambda r: (position[r["kategorie"]], r["datum_iso"] or "9999-99-99", r["dateiname"]))
+    return {"kategorien": [{"name": k, "anzahl": sum(r["kategorie"] == k for r in rows)} for k in ordered], "dokumente": rows}
+
+
+def current_documents():
+    entries, source, error = _entries("dokumente")
+    result = apply_document_rules(entries or [], source, db.manual_categories())
+    if error:
+        result["error"] = f"Die Dokumente konnten nicht eingeordnet werden: {error}"
     return result
 
 
@@ -265,11 +336,18 @@ def cached_therapies(today=None):
 
 def refresh_all():
     """Berechnet alle drei Listen gleichzeitig, damit die Reiter danach sofort aus dem Zwischenspeicher laden."""
-    threads = [threading.Thread(target=fn) for fn in (current_diagnoses, current_medication, current_therapies)]
+    threads = [threading.Thread(target=fn) for fn in (current_diagnoses, current_medication, current_therapies, current_documents)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+
+
+def cached_documents():
+    """Zeilen der Dokumenteinordnung aus dem Zwischenspeicher ohne API-Aufruf, sonst None."""
+    source = db.consolidation_source("dokumente")
+    entries = _cached_entries("dokumente", source)
+    return None if entries is None else apply_document_rules(entries, source, db.manual_categories())["dokumente"]
 
 
 def cached_medication(today=None):
