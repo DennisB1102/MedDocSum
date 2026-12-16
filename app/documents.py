@@ -38,10 +38,19 @@ def suggest_name(original_name, analysis):
     return stem[: MAX_NAME_LENGTH - len(suffix)].rstrip("_. ") + suffix
 
 
+DUPLICATE_FOLDER = "duplikate"
+
+
+def duplicate_dir():
+    return DOCUMENTS_DIR / DUPLICATE_FOLDER
+
+
 def unique_path(directory, name):
+    """Freier Name in 'directory'; er ist zugleich in 'documents' und 'documents/duplikate' noch nicht vergeben,
+    damit die Quellenangaben in den Tabellen eindeutig bleiben."""
     candidate = Path(directory) / name
     stem, suffix, number = candidate.stem, candidate.suffix, 2
-    while candidate.exists():
+    while candidate.exists() or (DOCUMENTS_DIR / candidate.name).exists() or (duplicate_dir() / candidate.name).exists():
         candidate = Path(directory) / f"{stem} ({number}){suffix}"
         number += 1
     return candidate
@@ -61,7 +70,7 @@ def store(source, name=None):
 def resolve(stored_path):
     """Findet die Datei auch dann, wenn der Programmordner verschoben wurde."""
     path = Path(stored_path)
-    for candidate in (path, DOCUMENTS_DIR / path.name, LEGACY_DOCUMENTS_DIR / path.name):
+    for candidate in (path, DOCUMENTS_DIR / path.name, duplicate_dir() / path.name, LEGACY_DOCUMENTS_DIR / path.name):
         if candidate.is_file():
             return candidate
     return None
@@ -74,7 +83,7 @@ def migrate():
             current = resolve(doc["stored_path"])
             if current is None:
                 continue
-            if current.parent == DOCUMENTS_DIR:
+            if current.parent in (DOCUMENTS_DIR, duplicate_dir()):
                 target = current
             else:
                 target = unique_path(DOCUMENTS_DIR, _TIMESTAMP_PREFIX.sub("", current.name))

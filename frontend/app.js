@@ -125,32 +125,44 @@ function setupTabs() {
   window.addEventListener("beforeprint", preparePrint);
 }
 
+function duplicateNote(d) {
+  if (!d.duplikat_von) return "";
+  return `<div class="dup-note">Duplikat von ${escapeHtml(d.duplikat_von_name || "?")} <button type="button" class="link-btn not-dup" data-id="${d.id}">Kein Duplikat</button></div>`;
+}
+
 async function refreshDocuments() {
   const docs = await window.pywebview.api.get_documents();
   const body = document.getElementById("documentsBody");
   body.innerHTML = docs
     .map(
       (d) => `
-      <tr${rowClass(d)}>
-        ${toggleCell("dokumente", d)}
+      <tr${d.duplikat_von ? ' class="duplicate"' : rowClass(d)}>
+        ${d.duplikat_von ? '<td class="no-print col-toggle"></td>' : toggleCell("dokumente", d)}
         <td>${escapeHtml(d.upload_date)}</td>
-        <td${d.originalname && d.originalname !== d.filename ? ` title="Originalname: ${escapeAttr(d.originalname)}"` : ""}>${docLink(d.filename)}</td>
+        <td${d.originalname && d.originalname !== d.filename ? ` title="Originalname: ${escapeAttr(d.originalname)}"` : ""}>${docLink(d.filename)}${duplicateNote(d)}</td>
         <td>${escapeHtml(d.filetype)}</td>
-        <td class="no-print"><input class="cat-input" type="text" list="categoryList" data-id="${d.id}" value="${escapeAttr(d.kategorie || "")}" placeholder="–" /></td>
+        <td class="no-print">${d.duplikat_von ? "Duplikate" : `<input class="cat-input" type="text" list="categoryList" data-id="${d.id}" value="${escapeAttr(d.kategorie || "")}" placeholder="–" />`}</td>
         <td>${escapeHtml(d.zusammenfassung)}</td>
-        <td class="no-print"><button class="link-btn" data-id="${d.id}">Loeschen</button></td>
+        <td class="no-print"><button class="link-btn delete-doc" data-id="${d.id}">Loeschen</button></td>
       </tr>`
     )
     .join("");
 
-  body.querySelectorAll(".link-btn").forEach((btn) => {
+  body.querySelectorAll(".delete-doc").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await window.pywebview.api.delete_document(parseInt(btn.dataset.id, 10));
       exportLoaded = false;
       await refreshAll();
     });
   });
-  const known = [...new Set(docs.map((d) => d.kategorie).filter(Boolean))].sort();
+  body.querySelectorAll(".not-dup").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      await window.pywebview.api.restore_duplicate(parseInt(btn.dataset.id, 10));
+      await refreshAll();
+    });
+  });
+  const known = [...new Set(docs.map((d) => d.kategorie).filter((k) => k && k !== "Duplikate"))].sort();
   document.getElementById("categoryList").innerHTML = known.map((k) => `<option value="${escapeAttr(k)}"></option>`).join("");
   body.querySelectorAll(".cat-input").forEach((input) => {
     input.addEventListener("change", async () => {
@@ -396,6 +408,8 @@ function formatRemaining(seconds) {
   return `ca. ${Math.floor(s / 60)} Min. ${String(s % 60).padStart(2, "0")} Sek.`;
 }
 
+let jobKind = "import"; // "import" oder "duplikate"
+
 function showImportProgress(p) {
   const dialog = document.getElementById("importDialog");
   document.getElementById("importBar").style.width = `${p.percent}%`;
@@ -406,7 +420,8 @@ function showImportProgress(p) {
     document.getElementById("importFile").textContent = "Diagnosen, Medikation und Therapien werden zusammengeführt ...";
   } else {
     const count = p.total > 1 ? `Datei ${p.index} von ${p.total}: ` : "";
-    document.getElementById("importFile").textContent = `${count}${p.filename} wird analysiert ...`;
+    const verb = jobKind === "duplikate" ? "wird geprüft" : "wird analysiert";
+    document.getElementById("importFile").textContent = `${count}${p.filename} ${verb} ...`;
   }
   document.getElementById("importRemaining").textContent = `Verbleibend: ${formatRemaining(p.remaining_seconds)}`;
   return dialog;
@@ -418,7 +433,7 @@ async function runImportProgress() {
   document.getElementById("importClose").hidden = true;
   document.getElementById("importCancel").hidden = false;
   document.getElementById("importCancel").disabled = false;
-  document.getElementById("importTitle").textContent = "Dokumente werden importiert";
+  document.getElementById("importTitle").textContent = jobKind === "duplikate" ? "Duplikate werden gesucht" : "Dokumente werden importiert";
   showImportProgress({ percent: 0, phase: "datei", index: 1, total: 1, filename: "", remaining_seconds: 60 });
   dialog.showModal();
 
@@ -441,62 +456,84 @@ function setupImport() {
 
   document.getElementById("importCancel").addEventListener("click", async () => {
     document.getElementById("importCancel").disabled = true;
-    document.getElementById("importFile").textContent = "Import wird abgebrochen ...";
+    document.getElementById("importFile").textContent = "Wird abgebrochen ...";
     await window.pywebview.api.cancel_import();
   });
 
-  const btn = document.getElementById("importBtn");
-  btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    try {
-      const start = await window.pywebview.api.import_documents();
-      if (!start.ok) {
-        setStatus(start.error, true);
-        return;
-      }
-      if (!start.started) return;
+  const importBtn = document.getElementById("importBtn");
+  const dupBtn = document.getElementById("dupBtn");
+  importBtn.addEventListener("click", () => runJob("import", () => window.pywebview.api.import_documents()));
+  dupBtn.addEventListener("click", () => runJob("duplikate", () => window.pywebview.api.find_duplicates()));
+}
 
-      setStatus("");
-      const result = await runImportProgress();
-      const okCount = result.imported.length;
-      const errCount = result.errors.length;
+function duplicateText(results) {
+  const found = results.filter((r) => r.duplikat_von);
+  if (!found.length) return "";
+  const list = found.map((r) => `${r.filename} (wie ${r.duplikat_von})`).join(", ");
+  return `${found.length} Duplikat(e) nach documents\\duplikate gelegt: ${list}`;
+}
 
-      if (result.cancelled) {
-        dialog.close();
-        await refreshAll();
-        setStatus(
-          okCount
-            ? `Import abgebrochen. ${okCount} Dokument(e) wurden bereits importiert.`
-            : "Import abgebrochen. Es wurde nichts importiert."
-        );
-        return;
-      }
+function summaryText(kind, results) {
+  const duplicates = duplicateText(results);
+  if (kind === "duplikate") {
+    return `${results.length} Dokument(e) geprüft. ${duplicates || "Keine Duplikate gefunden."}`;
+  }
+  const fresh = results.length - results.filter((r) => r.duplikat_von).length;
+  return [fresh ? `${fresh} Dokument(e) erfolgreich importiert.` : "", duplicates].filter(Boolean).join(" ");
+}
 
-      document.getElementById("importBar").style.width = "100%";
-      await refreshAll();
-
-      let msg = okCount ? `${okCount} Dokument(e) erfolgreich importiert.` : "";
-      if (errCount) {
-        document.getElementById("importTitle").textContent = "Import abgeschlossen";
-        document.getElementById("importFile").textContent = msg;
-        document.getElementById("importPercent").textContent = "100 %";
-        document.getElementById("importRemaining").textContent = "";
-        document.getElementById("importErrors").textContent =
-          "Fehler bei: " + result.errors.map((e) => `${e.filename} (${e.error})`).join(", ");
-        document.getElementById("importCancel").hidden = true;
-        document.getElementById("importClose").hidden = false;
-        msg += ` Fehler bei ${errCount} Datei(en).`;
-      } else {
-        dialog.close();
-      }
-      setStatus(msg, errCount > 0 && okCount === 0);
-    } catch (err) {
-      dialog.close();
-      setStatus(`Fehler: ${err}`, true);
-    } finally {
-      btn.disabled = false;
+async function runJob(kind, startJob) {
+  const dialog = document.getElementById("importDialog");
+  const buttons = [document.getElementById("importBtn"), document.getElementById("dupBtn")];
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    const start = await startJob();
+    if (!start.ok) {
+      setStatus(start.error, true);
+      return;
     }
-  });
+    if (!start.started) {
+      if (kind === "duplikate") setStatus("Alle Dokumente sind bereits auf Duplikate geprüft.");
+      return;
+    }
+
+    jobKind = kind;
+    setStatus("");
+    const result = await runImportProgress();
+    const errCount = result.errors.length;
+    const label = kind === "duplikate" ? "Suche" : "Import";
+
+    if (result.cancelled) {
+      dialog.close();
+      await refreshAll();
+      setStatus(`${label} abgebrochen. ${summaryText(kind, result.imported) || "Es wurde nichts importiert."}`);
+      return;
+    }
+
+    document.getElementById("importBar").style.width = "100%";
+    await refreshAll();
+
+    let msg = summaryText(kind, result.imported);
+    if (errCount) {
+      document.getElementById("importTitle").textContent = `${label} abgeschlossen`;
+      document.getElementById("importFile").textContent = msg;
+      document.getElementById("importPercent").textContent = "100 %";
+      document.getElementById("importRemaining").textContent = "";
+      document.getElementById("importErrors").textContent =
+        "Fehler bei: " + result.errors.map((e) => `${e.filename} (${e.error})`).join(", ");
+      document.getElementById("importCancel").hidden = true;
+      document.getElementById("importClose").hidden = false;
+      msg += ` Fehler bei ${errCount} Datei(en).`;
+    } else {
+      dialog.close();
+    }
+    setStatus(msg, errCount > 0 && result.imported.length === 0);
+  } catch (err) {
+    dialog.close();
+    setStatus(`Fehler: ${err}`, true);
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+  }
 }
 
 function setupChat() {

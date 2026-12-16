@@ -17,7 +17,11 @@ CREATE TABLE IF NOT EXISTS documents (
     dokumentdatum TEXT,
     originalname TEXT,
     einrichtung TEXT,
-    dokumenttyp TEXT
+    dokumenttyp TEXT,
+    datei_hash TEXT,
+    duplikat_von INTEGER,
+    duplikat_geprueft INTEGER NOT NULL DEFAULT 0,
+    kein_duplikat INTEGER NOT NULL DEFAULT 0
 );
 
 -- Zwischenspeicher der zusammengefuehrten Listen (eine Zeile je Art).
@@ -96,7 +100,7 @@ def get_conn():
         conn.close()
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def init_db():
@@ -109,6 +113,10 @@ def init_db():
         for column in ("originalname", "einrichtung", "dokumenttyp"):
             if column not in columns:
                 conn.execute(f"ALTER TABLE documents ADD COLUMN {column} TEXT")
+        for column, kind in (("datei_hash", "TEXT"), ("duplikat_von", "INTEGER"),
+                             ("duplikat_geprueft", "INTEGER NOT NULL DEFAULT 0"), ("kein_duplikat", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in columns:
+                conn.execute(f"ALTER TABLE documents ADD COLUMN {column} {kind}")
         if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -157,9 +165,53 @@ def add_therapies(document_id, therapien):
 def list_documents():
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, filename, originalname, filetype, upload_date, zusammenfassung FROM documents ORDER BY id DESC"
+            "SELECT d.id, d.filename, d.originalname, d.filetype, d.upload_date, d.zusammenfassung, d.duplikat_von, "
+            "o.filename AS duplikat_von_name FROM documents d LEFT JOIN documents o ON o.id = d.duplikat_von ORDER BY d.id DESC"
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+_DOCUMENT_FIELDS = ("filename", "stored_path", "datei_hash", "duplikat_von", "duplikat_geprueft", "kein_duplikat")
+
+
+def get_document(document_id):
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def update_document(document_id, **fields):
+    assert fields and set(fields) <= set(_DOCUMENT_FIELDS)
+    with get_conn() as conn:
+        assignment = ", ".join(f"{name} = ?" for name in fields)
+        conn.execute(f"UPDATE documents SET {assignment} WHERE id = ?", (*fields.values(), document_id))
+
+
+def dedupe_rows(before_id=None):
+    """Alle Dokumente (auch Duplikate) in Importreihenfolge, wahlweise nur die frueheren."""
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, filename, stored_path, raw_text, dokumentdatum, datei_hash, duplikat_von, duplikat_geprueft, "
+            "kein_duplikat FROM documents WHERE ? IS NULL OR id < ? ORDER BY id", (before_id, before_id))]
+
+
+def duplicate_ids(original_id):
+    with get_conn() as conn:
+        return [r["id"] for r in conn.execute("SELECT id FROM documents WHERE duplikat_von = ? ORDER BY id", (original_id,))]
+
+
+def repoint_duplicates(old_original, new_original):
+    with get_conn() as conn:
+        conn.execute("UPDATE documents SET duplikat_von = ? WHERE duplikat_von = ? AND id != ?",
+                     (new_original, old_original, new_original))
+
+
+def duplicate_documents():
+    """Als Duplikat abgelegte Dokumente samt Name des Originals (fuer den Export)."""
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT d.id, d.filename, d.dokumentdatum, d.zusammenfassung, d.einrichtung, o.filename AS original "
+            "FROM documents d JOIN documents o ON o.id = d.duplikat_von ORDER BY d.id")]
 
 
 def manual_categories():
@@ -240,7 +292,7 @@ def _document_source():
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT id, filename, dokumentdatum, dokumenttyp, einrichtung, zusammenfassung, raw_text "
-            "FROM documents ORDER BY id"
+            "FROM documents WHERE duplikat_von IS NULL ORDER BY id"
         ).fetchall()
     return [{
         "dokument": r["filename"],
@@ -258,7 +310,8 @@ def consolidation_source(art):
     table, columns = _CONSOLIDATION_TABLES[art]
     with get_conn() as conn:
         docs = conn.execute(
-            "SELECT id, filename, dokumentdatum, zusammenfassung, raw_text FROM documents ORDER BY id"
+            "SELECT id, filename, dokumentdatum, zusammenfassung, raw_text FROM documents "
+            "WHERE duplikat_von IS NULL ORDER BY id"
         ).fetchall()
         source = []
         for d in docs:
@@ -272,6 +325,31 @@ def consolidation_source(art):
                     "eintraege": [dict(r) for r in rows],
                 })
         return source
+
+
+def item_ids(art):
+    """IDs aller noch vorhandenen Nennungen, auch die von Duplikaten."""
+    table = _CONSOLIDATION_TABLES[art][0]
+    with get_conn() as conn:
+        return {r["id"] for r in conn.execute(f"SELECT id FROM {table}")}
+
+
+def chat_documents():
+    """Alle Dokumente (ohne Duplikate) mit Text und erfassten Eintraegen - fuer die Werkzeuge der KI-Anfrage."""
+    labels = (("diagnoses", "diagnose", "Diagnose"), ("medications", "medikament", "Medikament"), ("therapies", "massnahme", "Maßnahme"))
+    with get_conn() as conn:
+        docs = [{"id": r["id"], "filename": r["filename"], "dokumentdatum": r["dokumentdatum"] or "",
+                 "zusammenfassung": r["zusammenfassung"] or "", "raw_text": r["raw_text"] or "", "eintraege": []}
+                for r in conn.execute("SELECT * FROM documents WHERE duplikat_von IS NULL ORDER BY id")]
+        by_id = {d["id"]: d for d in docs}
+        for table, column, label in labels:
+            for r in conn.execute(f"SELECT * FROM {table} ORDER BY id"):
+                if r["document_id"] not in by_id:
+                    continue
+                extra = [str(r[k]) for k in r.keys() if k in ("icd_code", "dosierung", "art", "datum", "status", "anmerkung") and r[k]]
+                suffix = f" ({', '.join(extra)})" if extra else ""
+                by_id[r["document_id"]]["eintraege"].append(f"{label}: {r[column]}{suffix}")
+    return docs
 
 
 def get_consolidation(art):
@@ -294,37 +372,24 @@ def delete_document(document_id):
 
 
 def all_documents_context(dauermedikation=None, diagnosen=None, therapien=None):
-    """Kompakter Textkontext aus allen Dokumenten fuer KI-Anfragen (Chat)."""
-    with get_conn() as conn:
-        docs = conn.execute("SELECT id, filename, raw_text, zusammenfassung FROM documents ORDER BY id").fetchall()
-        diag = conn.execute(
-            "SELECT diagnoses.*, documents.filename AS quelle_datei "
-            "FROM diagnoses JOIN documents ON documents.id = diagnoses.document_id"
-        ).fetchall()
-        med = conn.execute(
-            "SELECT medications.*, documents.filename AS quelle_datei "
-            "FROM medications JOIN documents ON documents.id = medications.document_id"
-        ).fetchall()
-        ther = conn.execute(
-            "SELECT therapies.*, documents.filename AS quelle_datei "
-            "FROM therapies JOIN documents ON documents.id = therapies.document_id"
-        ).fetchall()
-
-    parts = []
+    """Kompakte Uebersicht fuer KI-Anfragen: die zusammengefuehrten Listen und eine Zeile je Dokument.
+    Volltexte holt sich Claude bei Bedarf ueber die Werkzeuge in chat.py. Ist eine Liste noch nicht
+    berechnet (None), stehen stattdessen die einzelnen Nennungen darin."""
+    docs = chat_documents()
+    if not docs:
+        return ""
+    parts = ["--- Dokumente ([ID] Datum | Datei: Zusammenfassung) ---"]
     for d in docs:
-        parts.append(f"--- Dokument: {d['filename']} ---")
-        if d["zusammenfassung"]:
-            parts.append(f"Zusammenfassung: {d['zusammenfassung']}")
-        if d["raw_text"]:
-            text = d["raw_text"]
-            if len(text) > 6000:
-                text = text[:6000] + " [...gekuerzt...]"
-            parts.append(f"Volltext:\n{text}")
+        summary = " ".join(d["zusammenfassung"].split())
+        if len(summary) > 180:
+            summary = summary[:179] + "…"
+        parts.append(f"[{d['id']}] {d['dokumentdatum'] or '-'} | {d['filename']}: {summary}")
 
-    if diag:
-        parts.append("--- Alle Diagnosenennungen je Dokument (mit Wiederholungen) ---")
-        for d in diag:
-            parts.append(f"- {d['diagnose']} (ICD: {d['icd_code'] or '-'}, Datum: {d['datum'] or '-'}, Quelle: {d['quelle_datei']})")
+    for liste, label, title in ((diagnosen, "Diagnose", "Diagnosen"), (therapien, "Maßnahme", "Therapien"),
+                                (dauermedikation, "Medikament", "Medikamente")):
+        if liste is None:
+            parts.append(f"--- {title}: einzelne Nennungen je Dokument (noch nicht zusammengeführt) ---")
+            parts += [f"- [{d['id']}] {e}" for d in docs for e in d["eintraege"] if e.startswith(label)]
 
     if diagnosen:
         parts.append("--- Diagnosen (zusammengefuehrt) ---")
@@ -349,22 +414,6 @@ def all_documents_context(dauermedikation=None, diagnosen=None, therapien=None):
                 f"- {m.get('wirkstoff')} / {m.get('medikament')} (Dosierung: {m.get('dosierung') or '-'}, "
                 f"Einnahme: {m.get('einnahme') or '-'}, "
                 f"Stand: {m.get('stand') or '-'}, Hinweis: {m.get('anmerkung') or '-'})"
-            )
-
-    if med:
-        parts.append("--- Alle in Dokumenten erwaehnten Medikamente (auch fruehere und einmalige Gaben) ---")
-        for m in med:
-            parts.append(
-                f"- {m['medikament']} (Dosierung: {m['dosierung'] or '-'}, Datum: {m['datum'] or '-'}, "
-                f"Status: {m['status'] or '-'}, Quelle: {m['quelle_datei']})"
-            )
-
-    if ther:
-        parts.append("--- Alle Therapienennungen je Dokument (mit Wiederholungen) ---")
-        for t in ther:
-            parts.append(
-                f"- {t['massnahme']} (Art: {t['art'] or '-'}, Datum: {t['datum'] or '-'}, "
-                f"Status: {t['status'] or '-'}, Quelle: {t['quelle_datei']})"
             )
 
     return "\n".join(parts)

@@ -288,3 +288,11 @@ tr.greyed td:not(.col-toggle) { opacity: 0.4; }
 .export-actions { display: flex; gap: 10px; align-items: center; }
 .cat-input { width: 100%; min-width: 130px; padding: 3px 6px; border: 1px solid var(--border, #d6dbe1); border-radius: 4px; font: inherit; font-size: 12px; background: transparent; }
 .export-all .link-btn { color: #2563eb; }
+
+/* Duplikate */
+.doc-actions { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.doc-actions-hint { font-size: 12px; color: var(--muted); }
+tr.duplicate td { color: var(--muted); }
+.dup-note { font-size: 12px; margin-top: 3px; }
+.dup-note .link-btn { color: var(--accent); }
+@media print { tr.duplicate { display: none !important; } }

@@ -75,6 +75,13 @@ funktioniert.
   zu den Originalen) oder "Bericht" (aufgebaut wie ein Entlassbericht, Texte von Claude). Auswahl
   von Kategorien, Medikation, Diagnosen, Therapien und ausgeblendeten Inhalten. Die Kategorie
   je Dokument wird automatisch bestimmt (inklusive Erkennung von Zweitkopien) und ist aenderbar.
+- **Duplikate** (`app/duplicates.py`): Erkennung am Inhalt (Dateiinhalt, dann Text, bei Scans mit
+  gleichem Dokumentdatum ein Vergleich durch Claude). Duplikate werden nach `documents/duplikate`
+  verschoben und zaehlen in keiner Liste mit; "Kein Duplikat" holt sie zurueck.
+- **Sparsame Abfragen**: Nach einem Import werden nur die neuen Unterlagen in die bestehenden
+  Listen einsortiert (vollstaendig neu nur nach dem Loeschen eines Dokuments oder bei geaenderten
+  Regeln). Die KI-Anfrage schickt nur eine Uebersicht mit; einzelne Dokumente sucht und liest
+  Claude bei Bedarf selbst (`app/chat.py`).
 - **Diagnosen**: Jede Erkrankung einmal, ueber alle Dokumente zusammengefuehrt, mit
   ICD-Code, Datum, Status und Quellen. Eingriffe werden getrennt ausgewiesen.
 - **Medikation**: Nur die Dauermedikation, je Wirkstoff einmal, mit Dosierung und

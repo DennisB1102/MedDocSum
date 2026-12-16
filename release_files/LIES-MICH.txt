@@ -37,6 +37,11 @@ Benutzung
   Kategorien, ob Medikation, Diagnosen und Therapien enthalten sein sollen und ob
   ausgegraute Inhalte mitexportiert werden. Die Kategorie eines Dokuments wird
   automatisch bestimmt und laesst sich im Reiter "Dokumente" aendern.
+- Doppelte Dokumente werden am Inhalt erkannt, auch bei anderem Dateinamen oder
+  erneutem Scan. Sie kommen in den Ordner "documents\duplikate" und zaehlen in
+  keiner Liste mit; geloescht wird nichts. Beim Import geschieht das von selbst,
+  fuer bereits vorhandene Dokumente im Reiter "Dokumente" auf "Duplikate suchen"
+  klicken. Falsch erkannt? "Kein Duplikat" holt das Dokument zurueck.
 - Reiter "KI-Anfrage": Fragen zu den eingelesenen Unterlagen stellen.
 
 Hinweise

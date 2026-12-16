@@ -10,10 +10,12 @@ import webview
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import db
+import chat
 import claude_client
 import consolidation
 import config
 import documents
+import duplicates
 import export_pdf
 import importer
 import summary
@@ -93,9 +95,24 @@ class Api:
     def _import_single(self, filepath, cancelled=lambda: False):
         path = Path(filepath)
         content_block, raw_text, filetype = prepare_document(str(path))
+
+        # Schon vorhandene Dateien bzw. Texte erkennt das ohne KI: nicht erneut auswerten.
+        original = duplicates.find_exact(path, raw_text)
+        if original is not None:
+            duplicates.file_away(path)
+            return {"id": None, "filename": path.name, "duplikat_von": db.get_document(original)["filename"]}
+
         result = claude_client.analyze_document(content_block, path.name)
         if cancelled():
             raise importer.Cancelled()  # nichts ablegen, nichts speichern
+
+        digest = duplicates.file_hash(path)
+        try:
+            original, checked = duplicates.find_similar(content_block, result.get("dokumentdatum", "")), 1
+        except Exception:
+            original, checked = None, 0  # Vergleich nicht moeglich: spaeter ueber "Duplikate suchen" nachholen
+        if cancelled():
+            raise importer.Cancelled()
 
         # Erst nach erfolgreicher Analyse ablegen, damit im Ordner keine Reste fehlgeschlagener Importe liegen.
         stored_path = documents.store(path, documents.suggest_name(path.name, result))
@@ -110,11 +127,57 @@ class Api:
             einrichtung=result.get("einrichtung", ""),
             dokumenttyp=result.get("dokumenttyp", ""),
         )
+        db.update_document(document_id, datei_hash=digest, duplikat_geprueft=checked)
         db.add_diagnoses(document_id, result.get("diagnosen", []))
         db.add_medications(document_id, result.get("medikationen", []))
         db.add_therapies(document_id, result.get("therapien", []))
+        if original is not None:
+            duplicates.mark(document_id, original)
 
-        return {"id": document_id, "filename": stored_path.name}
+        return {
+            "id": document_id,
+            "filename": db.get_document(document_id)["filename"],
+            "duplikat_von": db.get_document(original)["filename"] if original is not None else None,
+        }
+
+    def find_duplicates(self):
+        """Prueft die noch ungeprueften Dokumente im Hintergrund auf Doppelablagen."""
+        rows = [r for r in db.dedupe_rows()
+                if not r["duplikat_geprueft"] and not r["duplikat_von"] and not r["kein_duplikat"]]
+        if not rows:
+            return {"ok": True, "started": 0}
+        ids = {str(documents.resolve(r["stored_path"]) or r["stored_path"]): r["id"] for r in rows}
+        with self._job_lock:
+            if self._job and not self._job.finished:
+                return {"ok": False, "error": "Es läuft bereits ein Import."}
+            job = importer.ImportJob(
+                list(ids), lambda p: self._check_duplicate(ids[p], lambda: job.cancelled), consolidation.refresh_all
+            )
+            self._job = job
+            job.start()
+        return {"ok": True, "started": len(ids)}
+
+    def _check_duplicate(self, document_id, cancelled):
+        row = db.get_document(document_id)
+        path = documents.resolve(row["stored_path"])
+        if path is None:
+            raise RuntimeError("Die Datei liegt nicht mehr im Ordner documents.")
+        original = duplicates.find_exact(path, row["raw_text"], before_id=document_id)
+        if original is None:
+            original = duplicates.find_similar(prepare_document(str(path))[0], row["dokumentdatum"], before_id=document_id)
+        if cancelled():
+            raise importer.Cancelled()
+        db.update_document(document_id, duplikat_geprueft=1)
+        name = None
+        if original is not None and original != document_id:
+            duplicates.mark(document_id, original)
+            name = db.get_document(original)["filename"]
+        return {"id": document_id, "filename": row["filename"], "duplikat_von": name}
+
+    def restore_duplicate(self, document_id):
+        """'Kein Duplikat': Datei zurueckholen; das Dokument zaehlt wieder mit."""
+        duplicates.restore(document_id)
+        return {"ok": True}
 
     @staticmethod
     def _mark_hidden(art, rows):
@@ -233,6 +296,7 @@ class Api:
         return result
 
     def delete_document(self, document_id):
+        duplicates.release(document_id)
         db.delete_document(document_id)
         return {"ok": True}
 
@@ -247,7 +311,7 @@ class Api:
         if not context_text.strip():
             answer = "Es sind noch keine Dokumente erfasst. Bitte zuerst ueber 'Dokumente importieren' Unterlagen hinzufuegen."
         else:
-            answer = claude_client.chat_query(question, context_text, history)
+            answer = claude_client.chat_query(question, context_text, history, chat.TOOLS, chat.run_tool)
 
         db.add_chat_message("user", question)
         db.add_chat_message("assistant", answer)
