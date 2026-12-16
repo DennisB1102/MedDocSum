@@ -526,6 +526,11 @@ async function loadExport() {
   setStatusOn("exportStatus", "Kategorien werden ermittelt ...");
   const box = document.getElementById("exportCategories");
   const options = await window.pywebview.api.get_export_options();
+  if (options.error) {
+    box.innerHTML = "";
+    setStatusOn("exportStatus", options.error, true);
+    return;
+  }
   const checked = new Set([...box.querySelectorAll("input:checked")].map((i) => i.value));
   const first = box.children.length === 0;
   box.innerHTML = options.kategorien
@@ -538,10 +543,9 @@ async function loadExport() {
   const born = document.getElementById("exportBorn");
   if (!name.value) name.value = options.patient_name || "";
   if (!born.value) born.value = options.geburtsdatum || "";
-  setStatusOn("exportStatus", options.error || "", Boolean(options.error));
-  const hadCategories = !exportLoaded;
-  exportLoaded = !options.error;
-  if (hadCategories && exportLoaded) refreshDocuments();
+  setStatusOn("exportStatus", "");
+  exportLoaded = true;
+  refreshDocuments();
 }
 
 function setupExport() {

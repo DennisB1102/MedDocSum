@@ -180,7 +180,7 @@ class Api:
             self._mark_hidden("medikation", medication["dauermedikation"])
         if therapies:
             self._mark_hidden("therapien", therapies["offen"] + therapies["durchgefuehrt"])
-        for result in (diagnoses, medication, therapies):
+        for result in (docs, diagnoses, medication, therapies):
             if result.get("error"):
                 return {"ok": False, "error": result["error"]}
 

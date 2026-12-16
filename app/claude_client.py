@@ -108,11 +108,21 @@ EXTRACTION_TOOL = {
 }
 
 
+# Obergrenzen der Antwortlaenge. Die Zusammenfuehrungen wachsen mit der Zahl der Dokumente,
+# deshalb dort das Maximum des Modells. So grosse Werte verlangen eine gestreamte Antwort.
+MAX_TOKENS_ZUSAMMENFUEHRUNG = 128000
+MAX_TOKENS_EXTRAKTION = 32000
+
+
+def _stream(**request):
+    with get_client().messages.stream(**request) as stream:
+        return stream.get_final_message()
+
+
 def analyze_document(content_block, filename):
-    client = get_client()
-    message = client.messages.create(
+    message = _stream(
         model=ANTHROPIC_MODEL,
-        max_tokens=4096,
+        max_tokens=MAX_TOKENS_EXTRAKTION,
         tools=[EXTRACTION_TOOL],
         tool_choice={"type": "tool", "name": "medizinische_daten_erfassen"},
         messages=[
@@ -135,6 +145,10 @@ def analyze_document(content_block, filename):
             }
         ],
     )
+
+    # Eine abgeschnittene Antwort wuerde Eintraege unbemerkt unterschlagen.
+    if message.stop_reason == "max_tokens":
+        raise RuntimeError("Das Dokument ist zu umfangreich, die Auswertung wurde abgeschnitten.")
 
     for block in message.content:
         if block.type == "tool_use" and block.name == "medizinische_daten_erfassen":
@@ -511,10 +525,9 @@ def _attach_ids(entries, assignment):
 
 def consolidate(art, source):
     tool, prompt, result_key = _CONSOLIDATIONS[art]
-    client = get_client()
-    message = client.messages.create(
+    message = _stream(
         model=ANTHROPIC_MODEL,
-        max_tokens=16000,
+        max_tokens=MAX_TOKENS_ZUSAMMENFUEHRUNG,
         system=prompt,
         tools=[tool],
         tool_choice={"type": "tool", "name": tool["name"]},
